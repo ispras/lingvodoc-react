@@ -9,6 +9,7 @@ import TranslationContext from "Layout/TranslationContext";
 import imageLanguages from "../../images/around_world.svg";
 import imageStorage from "../../images/collecting.svg";
 import imageMap from "../../images/connected_world.svg";
+import imageNeuroTool from "../../images/neuro_tool.svg";
 import imageDistanceMap from "../../images/distance_map.svg";
 import imageSearch from "../../images/location_search.svg";
 import imageTranslations from "../../images/text_field.svg";
@@ -114,6 +115,15 @@ function ToolsRoute({ user, actions }) {
                 <label className="card-item__label">{getTranslation("Speech synthesis (Armenian)")}</label>
                 <img className="card-item__img" src={imageTranslations} />
               </Link>
+            )}
+            {user && user.id == 1 && (
+              <a
+                className="card-item"
+                href="http://10.100.192.136:8080/dsh/?token=2iye3eBUYV9exiJhzJz_wZcFDcet5fp_z3_m0AtO5Ls"
+              >
+                <label className="card-item__label">{getTranslation("Neuro tool")}</label>
+                <img className="card-item__img" src={imageNeuroTool} />
+              </a>
             )}
           </div>
         </div>
