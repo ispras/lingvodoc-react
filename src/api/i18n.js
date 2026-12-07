@@ -671,6 +671,7 @@ export const stringsToTranslate = [
   "Neuro cognate suggestions",
   "Neuro cognate suggestions (disabled, perspective is not published)",
   "Neuro cognates computation",
+  "Neuro tool",
   "neuter",
   "never",
   "New organization",
