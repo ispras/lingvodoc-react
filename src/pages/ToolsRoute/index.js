@@ -119,7 +119,7 @@ function ToolsRoute({ user, actions }) {
             {user && user.id == 1 && (
               <a
                 className="card-item"
-                href="http://10.100.192.136:3080/?token=qUEY1Qz2KvjiHkxT_ztmGvB4E1m-mJqjpQ9oBCFwqqA"
+                href="http://10.100.192.136:8080/dsh/?token=m6RoaMa2T92aIGPOdm5F6DTQYjsqg48ouzWXSwO7crs"
               >
                 <label className="card-item__label">{getTranslation("Neuro tool")}</label>
                 <img className="card-item__img" src={imageNeuroTool} />
