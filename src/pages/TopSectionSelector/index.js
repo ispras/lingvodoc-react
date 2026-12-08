@@ -18,6 +18,8 @@ import imageTools from "../../images/noted.svg";
 import imageDashboard from "../../images/responsive.svg";
 import imageGrants from "../../images/winners.svg";
 
+import PromoVideo from "./PromoVideo";
+
 import "./styles.scss";
 
 const TopSectionSelector = () => {
@@ -162,6 +164,8 @@ const TopSectionSelector = () => {
             </div>
           </div>
         </div>
+
+        <PromoVideo />
 
         <div className="lingvo-main-block lingvo-main-block_advantages">
           <div className="lingvo-main-block__content">

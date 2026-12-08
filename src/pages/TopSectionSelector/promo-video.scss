@@ -1,0 +1,20 @@
+.promo-video {
+  margin: 0 0 20px 0;
+
+  &__element {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    height: auto;
+    border: 3px solid #f6d7b8;
+
+    &::-webkit-media-controls-timeline {
+      display: none !important;
+    }
+
+    &::-webkit-media-controls-current-time-display,
+    &::-webkit-media-controls-time-remaining-display {
+      display: none !important;
+    }
+  }
+}
