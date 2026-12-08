@@ -48,7 +48,7 @@ module.exports = {
         exclude: [/node_modules/]
       },
       {
-        test: /\.(ico|jpg|png|svg|gif|eot|otf|webp|ttf|woff|woff2)(\?.*)?$/,
+        test: /\.(ico|jpg|jpeg|png|svg|gif|eot|otf|webp|ttf|woff|woff2|mp4|webm)(\?.*)?$/,
         type: "asset/resource"
       }
     ]
