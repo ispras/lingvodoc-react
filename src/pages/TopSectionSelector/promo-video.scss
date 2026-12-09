@@ -1,8 +1,12 @@
 .promo-video {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  align-items: center;
+  column-gap: 2vw;
   box-sizing: border-box;
   width: 100%;
   margin: 0;
-  padding: 4vw 32vw 4vw 2vw;
+  padding: 4vw 2vw;
   background-color: #fae8d6;
 
   &__element {
@@ -10,7 +14,7 @@
     box-sizing: border-box;
     width: 100%;
     height: auto;
-    border-radius: 15px;
+    border-radius: 20px;
 
     &::-webkit-media-controls-timeline {
       display: none !important;
@@ -20,5 +24,13 @@
     &::-webkit-media-controls-time-remaining-display {
       display: none !important;
     }
+  }
+
+  &__girl {
+    display: block;
+    justify-self: center;
+    width: 85%;
+    max-width: 430px;
+    height: auto;
   }
 }

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from "react";
 
 import promoVideo from "../../images/LingvoDoc_promo_ISP_RAS_Open_16x9_v10.mp4";
+import girlWithBooks from "../../images/girl_with_books.png";
 
 import "./promo-video.scss";
 
@@ -46,6 +47,7 @@ const PromoVideo = () => {
   return (
     <div className="promo-video">
       <video className="promo-video__element" ref={videoRef} src={promoVideo} controls playsInline preload="metadata" />
+      <img className="promo-video__girl" src={girlWithBooks} alt="" />
     </div>
   );
 };
