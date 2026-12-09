@@ -13,7 +13,7 @@ import imageSearch from "../../images/advantages_search.svg";
 import imageLanguages from "../../images/book_lover.svg";
 import imageCreators from "../../images/conference_call.svg";
 import imageSupport from "../../images/connecting.svg";
-import imageMain from "../../images/image_main.svg";
+import imageMain from "../../images/girl_and_cat.png";
 import imageTools from "../../images/noted.svg";
 import imageDashboard from "../../images/responsive.svg";
 import imageGrants from "../../images/winners.svg";

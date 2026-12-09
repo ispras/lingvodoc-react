@@ -171,10 +171,11 @@
     }
 
     &-img {
-      width: 447px;
-      height: 395px;
+      width: 550px;
+      /*max-width: 100%;*/
+      height: auto;
       /*margin: 30px 143px 0 0;*/
-      margin: 30px 40px 0 0;
+      margin: 30px 60px 0 0;
     }
 
     &-list {
