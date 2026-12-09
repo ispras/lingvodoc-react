@@ -1,13 +1,28 @@
 .promo-video {
+  position: relative;
   display: grid;
   grid-template-columns: 2fr 1fr;
   align-items: center;
   column-gap: 2vw;
   box-sizing: border-box;
   width: 100%;
-  margin: 0;
+  max-width: 60vw;
+  margin: 0 auto;
   padding: 4vw 2vw;
-  background-color: #fae8d6;
+  background-color: transparent;
+  z-index: 1;
+
+  &::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 100vw;
+    transform: translateX(-50%);
+    background-color: #fdf4ed;
+  }
 
   &__element {
     display: block;
@@ -32,5 +47,18 @@
     width: 100%;
     max-width: 500px;
     height: auto;
+  }
+
+  @media only screen and (max-width: 1500px) {
+    max-width: 80%;
+    grid-template-columns: 1fr;
+
+    &__element {
+      justify-self: center;
+    }
+
+    &__girl {
+      display: none;
+    }
   }
 }
