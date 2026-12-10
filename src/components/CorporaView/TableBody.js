@@ -5,8 +5,8 @@ import { onlyUpdateForKeys } from "recompose";
 
 import Row from "./Row";
 
-const TableBody = ({ entries, ...rest }) => {
-  
+const TableBody = ({ entries, offset, ...rest }) => {
+
   return (
     <Table.Body>
       {entries.map((entry, index) => (
@@ -16,7 +16,8 @@ const TableBody = ({ entries, ...rest }) => {
           index={index}
           id={entry.id}
           entry={entry}
-          number={(index + 1).toString()}
+          /* Ordering number is a position in the whole perspective, not in the current page. */
+          number={(offset + index + 1).toString()}
           {...rest}
         />
       ))}
@@ -25,6 +26,7 @@ const TableBody = ({ entries, ...rest }) => {
 };
 
 TableBody.propTypes = {
+  offset: PropTypes.number,
   perspectiveId: PropTypes.array.isRequired,
   entries: PropTypes.array.isRequired,
   columns: PropTypes.array.isRequired,
@@ -47,6 +49,7 @@ TableBody.propTypes = {
 };
 
 TableBody.defaultProps = {
+  offset: 0,
   actions: [],
   selectEntries: false,
   checkEntries: false,

@@ -164,7 +164,8 @@ const Entities = ({
   removeEntity,
   updateEntity,
   client,
-  number
+  number,
+  queryArgs
   }) => {
 
   const filters = [
@@ -210,17 +211,19 @@ const Entities = ({
       }
     });
 
-    const data_perspective = client.readQuery({
-      query: queryLexicalEntries,
-      variables: {
-        id: perspectiveId,
-        entitiesMode
-      }
-    });
+    const data_perspective = queryArgs
+      ? client.readQuery({
+          query: queryLexicalEntries,
+          variables: queryArgs
+        })
+      : null;
 
-    const {
-      perspective: { lexical_entries }
-    } = data_perspective;
+    if (!data_perspective) {
+      setEdit(false);
+      return;
+    }
+
+    const lexical_entries = data_perspective.perspective.perspective_page.lexical_entries;
 
     const entry_id_str = id2str(entry.id);
 
@@ -256,10 +259,7 @@ const Entities = ({
 
           client.writeQuery({
             query: queryLexicalEntries,
-            variables: {
-              id: perspectiveId,
-              entitiesMode
-            },
+            variables: queryArgs,
             data: data_perspective
           });
         }
@@ -626,7 +626,8 @@ const Entities = ({
     resetCheckedColumn,
     checkedAll,
     resetCheckedAll,
-    number
+    number,
+    queryArgs
   };
 
   const Component = getComponent(column.data_type);
@@ -730,7 +731,8 @@ Entities.propTypes = {
   resetCheckedColumn: PropTypes.func,
   resetCheckedAll: PropTypes.func,
   reRender: PropTypes.func,
-  number: PropTypes.string
+  number: PropTypes.string,
+  queryArgs: PropTypes.object
 };
 
 Entities.defaultProps = {

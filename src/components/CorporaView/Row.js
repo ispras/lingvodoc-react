@@ -31,6 +31,7 @@ const Row = ({
   resetCheckedAll,
   reRender,
   number,
+  queryArgs,
   /* eslint-disable react/prop-types */
   showEntryId,
   selectDisabled,
@@ -200,6 +201,7 @@ const Row = ({
           disabled={disabled_flag}
           reRender={reRender}
           number={number}
+          queryArgs={queryArgs}
         />
       ))}
 
