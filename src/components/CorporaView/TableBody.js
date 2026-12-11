@@ -3,6 +3,8 @@ import { Table } from "semantic-ui-react";
 import PropTypes from "prop-types";
 import { onlyUpdateForKeys } from "recompose";
 
+import { compositeIdToString as id2str } from "utils/compositeId";
+
 import Row from "./Row";
 
 const TableBody = ({ entries, offset, ...rest }) => {
@@ -12,7 +14,10 @@ const TableBody = ({ entries, offset, ...rest }) => {
       {entries.map((entry, index) => (
         <Row
           entries={entries}
-          key={entry.id}
+          /* Stable key: a row must keep its component instance when entries are reordered during
+             drag-and-drop. Otherwise the dragged row is remounted, and react-dnd's pinned drag
+             source keeps the stale 'entries' array, which leads to wrong ordering neighbors. */
+          key={id2str(entry.id)}
           index={index}
           id={entry.id}
           entry={entry}

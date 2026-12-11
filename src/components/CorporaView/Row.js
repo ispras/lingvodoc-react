@@ -48,6 +48,7 @@ const Row = ({
 }) => {
 
   const ref = useRef(null);
+  const trRef = useRef(null);
 
   // useDrag - the list item is draggable
   const [{ isDragging }, dragRef, preview] = useDrag({
@@ -58,78 +59,76 @@ const Row = ({
     collect: (monitor) => ({
       isDragging: monitor.isDragging(),
     }),
-    end: (item, monitor) => {
-      const prev = ref.current.parentElement.parentElement.previousElementSibling || null;
-      const idPrev = prev && prev.id.split(',').map(entry => parseInt(entry)) || null;
-
-      const next = ref.current.parentElement.parentElement.nextElementSibling || null;
-      const idNext = next && next.id.split(',').map(entry => parseInt(entry)) || null;
-      
-      dragAndDropEntries(id, idPrev, idNext);
-
-      /*if (monitor.didDrop()) {
-        console.log('monitor.didDrop() === true');
-      }*/
+    end: () => {
+      /* Neighbors are computed by the parent from the order current at the moment of the drop.
+         They must not be derived from this hook's closure: react-dnd pins the drag source at
+         drag start, so 'entries'/'index' here may be stale by the time the drop happens. */
+      dragAndDropEntries(id);
     }
 
-  });
+  }, [id, dragAndDropEntries]);
 
   // useDrop - the list item is also a drop area
-  const [{ handlerId }, dropRef] = useDrop({
-    accept: 'entry',
-    collect(monitor) {
-      return {
-        handlerId: monitor.getHandlerId(),
-      };
+  const [{ handlerId }, dropRef] = useDrop(
+    {
+      accept: 'entry',
+      collect(monitor) {
+        return {
+          handlerId: monitor.getHandlerId(),
+        };
+      },
+      hover: (item, monitor) => {
+        if (!ref.current) {
+          return;
+        }
+
+        const dragIndex = item.index;
+        const hoverIndex = index;
+
+        /* Validate that dragIndex is still valid in current entries array */
+        if (dragIndex < 0 || dragIndex >= entries.length) {
+          return;
+        }
+
+        // Don't replace items with themselves
+        if (dragIndex === hoverIndex) {
+          return;
+        }
+
+        // Determine rectangle on screen
+        const hoverBoundingRect = ref.current?.getBoundingClientRect();
+
+        // Get vertical middle
+        //const hoverMiddleY = (hoverBoundingRect.bottom - hoverBoundingRect.top) / 2;
+        const hoverMiddleY = (hoverBoundingRect.height) / 2;
+
+        // Determine mouse position
+        const clientOffset = monitor.getClientOffset();
+
+        // Get pixels to the top
+        const hoverClientY = clientOffset.y - hoverBoundingRect.top;
+
+        /* Only perform the move when the mouse has crossed half of the items height.
+           When dragging downwards (dragIndex < hoverIndex), only move when cursor is below 50%.
+           When dragging upwards (dragIndex > hoverIndex), only move when cursor is above 50%. */
+        const shouldMove = (
+          (dragIndex < hoverIndex && hoverClientY >= hoverMiddleY) ||
+          (dragIndex > hoverIndex && hoverClientY <= hoverMiddleY)
+        );
+
+        if (!shouldMove) {
+          return;
+        }
+
+        /* Perform the actual move. */
+        moveListItem(dragIndex, hoverIndex, entries);
+        /* Mutate the monitor item for performance to avoid expensive index searches. */
+        item.index = hoverIndex;
+
+      }
     },
-    hover: (item, monitor) => {
-      if (!ref.current) {
-        return;
-      }
-
-      const dragIndex = item.index;
-      const hoverIndex = index;
-
-      // Don't replace items with themselves
-      if (dragIndex === hoverIndex) {
-        return;
-      }
-
-      // Determine rectangle on screen
-      const hoverBoundingRect = ref.current?.getBoundingClientRect();
-
-      // Get vertical middle
-      //const hoverMiddleY = (hoverBoundingRect.bottom - hoverBoundingRect.top) / 2;
-      const hoverMiddleY = (hoverBoundingRect.height) / 2;
-
-      // Determine mouse position
-      const clientOffset = monitor.getClientOffset();
-
-      // Get pixels to the top
-      const hoverClientY = clientOffset.y - hoverBoundingRect.top;
-
-      // Only perform the move when the mouse has crossed half of the items height
-      // When dragging downwards, only move when the cursor is below 50%
-      // When dragging upwards, only move when the cursor is above 50%
-      // Dragging downwards
-      if (dragIndex < hoverIndex && hoverClientY < hoverMiddleY) {
-        return;
-      }
-      // Dragging upwards
-      if (dragIndex > hoverIndex && hoverClientY > hoverMiddleY) {
-        return;
-      }
-      // Time to actually perform the action
-      //moveListItem(dragIndex, hoverIndex);
-      moveListItem(dragIndex, hoverIndex, entries);
-      // Note: we're mutating the monitor item here!
-      // Generally it's better to avoid mutations,
-      // but it's good here for the sake of performance
-      // to avoid expensive index searches.
-      item.index = hoverIndex;
-
-    }
-  });
+    [entries, index, moveListItem, dragAndDropEntries]
+  );
 
   const dragDropRef = dragRef(dropRef(ref));
 
@@ -142,7 +141,7 @@ const Row = ({
   const remove_selection_flag = removeSelectionEntrySet && removeSelectionEntrySet.hasOwnProperty(entry_id_str);
 
   return (
-    <tr style={isDragging ? { opacity: "0" } : (disabled_flag ? { opacity: "0.5" } : {})} ref={preview} id={id} data-handler-id={handlerId}>
+    <tr style={isDragging ? { opacity: "0" } : (disabled_flag ? { opacity: "0.5" } : {})} ref={dropRef(trRef)} id={id} data-handler-id={handlerId}>
       <Table.Cell className={(dnd_enabled && (mode === "edit")) ? "lingvo-dnd-column" : "lingvo-dnd-column lingvo-dnd-column_hidden"}>
         <div ref={dragDropRef}>
           <Button.Group basic className="lingvo-buttons-group">
