@@ -100,7 +100,8 @@ const Pagination = ({
               <Input
                 value={pageSizeInput}
                 onChange={(_event, { value }) => {
-                  if (/^\d*$/.test(value)) {
+                  // At most 3 digits are allowed in the page size field.
+                  if (/^\d{0,3}$/.test(value)) {
                     setPageSizeInput(value);
                   }
                 }}
