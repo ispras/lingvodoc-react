@@ -947,7 +947,19 @@ const PerspectiveView = compose(
     )
   }),
   graphql(queryLexicalEntries, {
-    options: { notifyOnNetworkStatusChange: true }
+    options: {
+      notifyOnNetworkStatusChange: true,
+      /* Every page is a separate cache entry, and after add/remove the cached pages are stale
+       * (positions and markers on following pages change), so we always fetch the page from the server
+       * when it is opened (on mount and on page/filter/sort change).
+       *
+       * 'nextFetchPolicy: "cache-first"' is essential: with a plain 'network-only' any write to the
+       * cache that affects this page (editing an entity, publishing) makes Apollo re-fetch the whole
+       * page from the server. With 'cache-first' after the initial fetch such changes only re-render
+       * the table from the cache, and an explicit data.refetch() still goes to the server. */
+      fetchPolicy: "network-only",
+      nextFetchPolicy: "cache-first"
+    }
   }),
   withApollo
 )(P);
