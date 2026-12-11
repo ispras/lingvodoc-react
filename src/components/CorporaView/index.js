@@ -4,9 +4,9 @@ import { HTML5Backend } from "react-dnd-html5-backend";
 import { connect } from "react-redux";
 import { Button, Dimmer, Header, Icon, Table } from "semantic-ui-react";
 import { gql } from "@apollo/client";
-import { graphql } from "@apollo/client/react/hoc";
+import { graphql, withApollo } from "@apollo/client/react/hoc";
 import update from "immutability-helper";
-import { drop, flow, isEqual, reverse, sortBy, take } from "lodash";
+import { isEqual } from "lodash";
 import PropTypes from "prop-types";
 import { branch, compose, renderComponent } from "recompose";
 import { bindActionCreators } from "redux";
@@ -20,6 +20,8 @@ import Placeholder from "components/Placeholder";
 import { openModal, closeModal } from "ducks/modals";
 import {
   addLexicalEntry,
+  removeAddedLexes,
+  resetAddedLexes,
   resetEntriesSelection,
   resetOrderedSortByField,
   selectLexicalEntry,
@@ -32,7 +34,7 @@ import smoothScroll from "utils/smoothscroll";
 import TableBody from "./TableBody";
 import TableHeader from "./TableHeader";
 
-const ROWS_PER_PAGE = 20;
+const DEFAULT_ROWS_PER_PAGE = 20;
 
 const ModalContentWrapper = styled("div")`
   min-height: 15vh;
@@ -70,40 +72,88 @@ export const queryPerspective = gql`
  * src/components/GroupingTagModal/graphql.js accordingly, see comment there.
  */
 export const queryLexicalEntries = gql`
-  query queryPerspective2($id: LingvodocID!, $entitiesMode: String!) {
+  query queryPerspective2(
+    $id: LingvodocID!
+    $entitiesMode: String!
+    $filter: String
+    $sortingField: LingvodocID
+    $isEditMode: Boolean
+    $isCaseSens: Boolean
+    $isAscending: Boolean
+    $isRegexp: Boolean
+    $offset: Int
+    $limit: Int
+    $createdEntries: [LingvodocID]
+  ) {
     perspective(id: $id) {
       id
       translations
-      lexical_entries(mode: $entitiesMode) {
-        id
-        parent_id
-        created_at
-        marked_for_deletion
-        entities(mode: $entitiesMode) {
+      perspective_page(
+        mode: $entitiesMode
+        filter: $filter
+        sort_by_field: $sortingField
+        is_edit_mode: $isEditMode
+        is_case_sens: $isCaseSens
+        is_ascending: $isAscending
+        is_regexp: $isRegexp
+        offset: $offset
+        limit: $limit
+        created_entries: $createdEntries
+      ) {
+        entries_total
+        lexical_entries {
           id
           parent_id
-          field_id
-          link_id
-          self_id
           created_at
-          locale_id
-          content
-          published
-          accepted
-          additional_metadata {
-            link_perspective_id
-            markups
+          marked_for_deletion
+          entities(mode: $entitiesMode) {
+            id
+            parent_id
+            field_id
+            link_id
+            self_id
+            created_at
+            locale_id
+            content
+            published
+            accepted
+            additional_metadata {
+              link_perspective_id
+              markups
+            }
+            is_subject_for_parsing
           }
-          is_subject_for_parsing
         }
       }
     }
   }
 `;
 
+/*
+ * update_entity_content replaces the entity with a new one, so we request the resulting entity
+ * to put it into the cache ourselves instead of refetching the whole page from the server.
+ * The selection must match the entity fields of 'queryLexicalEntries'.
+ */
 const updateLexgraphMutation = gql`
   mutation updateLexgraph($id: LingvodocID!, $lexgraph_before: String!, $lexgraph_after: String!) {
     update_entity_content(id: $id, lexgraph_before: $lexgraph_before, lexgraph_after: $lexgraph_after) {
+      entity {
+        id
+        parent_id
+        field_id
+        link_id
+        self_id
+        created_at
+        locale_id
+        content
+        published
+        accepted
+        additional_metadata {
+          link_perspective_id
+          markups
+        }
+        is_subject_for_parsing
+      }
       triumph
     }
   }
@@ -163,6 +213,7 @@ const createEntityMutation = gql`
         accepted
         additional_metadata {
           link_perspective_id
+          markups
         }
         is_subject_for_parsing
       }
@@ -287,8 +338,14 @@ class P extends React.Component {
       cards: [],
       move: false,
       mutation: { loading: false },
-      dnd_enabled: true
+      dnd_enabled: true,
+      entriesTotal: 0
     };
+
+    /* Current drag-and-drop order, updated synchronously (unlike 'this.state.cards', which is only
+       updated when React commits the render). The drop handler needs the order at the exact moment
+       of the drop, including the very last hover move. */
+    this.cards_order = null;
 
     this.onCheckRow = this.onCheckRow.bind(this);
     this.resetCheckedRow = this.resetCheckedRow.bind(this);
@@ -296,6 +353,28 @@ class P extends React.Component {
     this.resetCheckedColumn = this.resetCheckedColumn.bind(this);
     this.onCheckAll = this.onCheckAll.bind(this);
     this.resetCheckedAll = this.resetCheckedAll.bind(this);
+    this.removeEntries = this.removeEntries.bind(this);
+  }
+
+  componentDidMount() {
+    this.props.resetAddedLexes();
+  }
+
+  componentDidUpdate(prevProps) {
+    const { data, createdEntries, page, filter } = this.props;
+
+    if (!data.perspective) {
+      return;
+    }
+
+    if (data !== prevProps.data) {
+      this.setState({ entriesTotal: !data.error ? data.perspective.perspective_page.entries_total : 0 });
+    }
+
+    // We clear createdEntries if page was switched, no filter was used and it was not changed
+    if (createdEntries.length && page !== prevProps.page && !filter && filter === prevProps.filter) {
+      this.props.resetAddedLexes();
+    }
   }
 
   resetCheckedRow() {
@@ -348,6 +427,51 @@ class P extends React.Component {
     });
   }
 
+  async removeEntries() {
+    const {
+      id,
+      entitiesMode,
+      filter,
+      isEditMode,
+      isCaseSens,
+      isRegexp,
+      isAscending,
+      sortingField,
+      createdEntries,
+      limit,
+      offset,
+      removeLexicalEntries,
+      selectedEntries,
+      removeAddedLexes: removeCreatedLexes,
+      resetEntriesSelection: resetSelection
+    } = this.props;
+
+    const query_args = {
+      id,
+      entitiesMode,
+      filter,
+      isEditMode,
+      isCaseSens,
+      isRegexp,
+      isAscending,
+      sortingField,
+      createdEntries,
+      limit,
+      offset
+    };
+
+    /* Removing entries shifts positions (and so ordering markers) of all following pages.
+     * We refetch the current page, and other pages are refetched on navigation (see 'fetchPolicy' below). */
+    removeLexicalEntries({
+      variables: { ids: selectedEntries },
+      refetchQueries: [{ query: queryLexicalEntries, variables: query_args }],
+      awaitRefetchQueries: true
+    }).then(() => {
+      removeCreatedLexes(selectedEntries);
+      resetSelection();
+    });
+  }
+
   render() {
     const {
       id,
@@ -364,7 +488,6 @@ class P extends React.Component {
       createEntity,
       createLexicalEntry,
       mergeLexicalEntries,
-      removeLexicalEntries,
       updateLexgraph,
       addLexicalEntry: addCreatedEntry,
       selectLexicalEntry: onEntrySelect,
@@ -375,9 +498,33 @@ class P extends React.Component {
       selectedEntries,
       user,
       reRender,
-      activeDndProvider
+      activeDndProvider,
+      limit,
+      offset,
+      pageSize,
+      onPageSizeChanged,
+      changePage,
+      isEditMode,
+      isCaseSens,
+      isRegexp,
+      isAscending,
+      sortingField,
+      client
     } = this.props;
 
+    const query_args = {
+      id,
+      entitiesMode,
+      filter,
+      isEditMode,
+      isCaseSens,
+      isRegexp,
+      isAscending,
+      sortingField,
+      limit,
+      offset,
+      createdEntries
+    };
     const { loading, error } = data;
     const { loading: changing } = this.state.mutation;
 
@@ -391,7 +538,8 @@ class P extends React.Component {
       );
     }
 
-    const lexicalEntries = !error ? data.perspective.lexical_entries : [];
+    const lexicalEntries = !error ? data.perspective.perspective_page.lexical_entries : [];
+    const { entriesTotal } = this.state;
 
     const lexgraph_column = !error ? columns.find(col => col.field.english_translation === "Order") : null;
     const lexgraph_field_id = lexgraph_column ? lexgraph_column.field_id : null;
@@ -416,8 +564,8 @@ class P extends React.Component {
       this.setState({ dnd_enabled: true }, () => console.log("dnd_enabled: ", this.state.dnd_enabled));
     };
 
-    const addEntry = lexgraph_min => {
-      /* Will need a valid ordering field and a valid minimal ordering marker. */
+    const addEntry = async lexgraph_min => {
+      /* Will need a valid ordering field and a valid minimal ordering marker of the current page. */
 
       if (!lexgraph_field_id) {
         window.logger.err(`Invalid ordering field id ${lexgraph_field_id}.`);
@@ -429,74 +577,75 @@ class P extends React.Component {
         return;
       }
 
-      createLexicalEntry({
+      const { data: d } = await createLexicalEntry({
         variables: {
           id,
           entitiesMode
-        },
-        update: (
-          cache,
-          {
-            data: {
-              create_lexicalentry: { lexicalentry }
-            }
-          }
-        ) => {
-          cache.updateQuery(
-            {
-              query: queryLexicalEntries,
-              variables: { id, entitiesMode }
-            },
-            data => ({
-              perspective: {
-                ...data.perspective,
-                lexical_entries: [lexicalentry, ...data.perspective.lexical_entries]
-              }
-            })
-          );
         }
-      }).then(({ data: d }) => {
-        if (!d.loading && !d.error) {
-          const {
-            create_lexicalentry: { lexicalentry }
-          } = d;
-          addCreatedEntry(lexicalentry);
+      });
 
-          createEntity({
+      if (d.loading || d.error) {
+        return;
+      }
+
+      const {
+        create_lexicalentry: { lexicalentry }
+      } = d;
+
+      let entryMarker = lexgraph_min;
+
+      /* For entries not on the first page, calculate marker between pages to keep entry on current page. */
+      if (offset > 0) {
+        try {
+          /* Fetch the last entry from the previous page to get its marker. 'createdEntries' is not
+             cleared here: created entries are prepended to every page and excluded from its regular
+             listing, so clearing it would shift the previous page's window by their number. */
+          const prevPageQuery = await client.query({
+            query: queryLexicalEntries,
             variables: {
-              parent_id: lexicalentry.id,
-              field_id: lexgraph_field_id,
-              lexgraph_after: lexgraph_min
-            },
-            update: (
-              cache,
-              {
-                data: {
-                  create_entity: { entity }
-                }
-              }
-            ) => {
-              cache.updateQuery(
-                {
-                  query: queryLexicalEntries,
-                  variables: { id, entitiesMode }
-                },
-                data => {
-                  const lexical_entries = data.perspective.lexical_entries.filter(
-                    le => !isEqual(le.id, lexicalentry.id)
-                  );
-                  const lexicalentry_updated = { ...lexicalentry, entities: [...lexicalentry.entities, entity] };
-                  return {
-                    perspective: {
-                      ...data.perspective,
-                      lexical_entries: [...lexical_entries, lexicalentry_updated]
-                    }
-                  };
-                }
-              );
+              ...query_args,
+              offset: offset - limit
             }
           });
+
+          const prevPageEntries = prevPageQuery.data.perspective.perspective_page.lexical_entries;
+
+          /* Skip created entries to get the real last entry of the previous page. */
+          const prevPageRegularEntries = prevPageEntries.filter(
+            entry => !Object.prototype.hasOwnProperty.call(created_id_str_set, id2str(entry.id))
+          );
+
+          if (prevPageRegularEntries.length > 0) {
+            const lastEntryPrevPage = prevPageRegularEntries[prevPageRegularEntries.length - 1];
+            const lastMarkerPrevPage = get_lexgraph_marker(lastEntryPrevPage.id);
+
+            /* Calculate marker between previous page's last entry and current page's min. */
+            if (lastMarkerPrevPage) {
+              entryMarker = `${lastMarkerPrevPage}~${lexgraph_min}`;
+            }
+          }
+        } catch (err) {
+          window.logger.err(`Error fetching previous page for marker calculation: ${err}`);
         }
+      }
+
+      /* Created entries are shown at the top of the current page, and the page is refetched with them. */
+      addCreatedEntry(lexicalentry);
+
+      await createEntity({
+        variables: {
+          parent_id: lexicalentry.id,
+          field_id: lexgraph_field_id,
+          lexgraph_after: entryMarker
+        },
+        /* Refetching the current page, so that positions and ordering markers are recalculated. */
+        refetchQueries: [
+          {
+            query: queryLexicalEntries,
+            variables: { ...query_args, createdEntries: [...createdEntries, lexicalentry.id] }
+          }
+        ],
+        awaitRefetchQueries: true
       });
     };
 
@@ -509,46 +658,12 @@ class P extends React.Component {
         refetchQueries: [
           {
             query: queryLexicalEntries,
-            variables: {
-              id,
-              entitiesMode
-            }
+            variables: query_args
           }
         ]
       }).then(() => {
         resetSelection();
-      });
-    };
-
-    const removeEntries = () => {
-      removeLexicalEntries({
-        variables: {
-          ids: selectedEntries
-        },
-        update: (cache, { data }) => {
-          if (data.loading || data.error) {
-            return;
-          }
-          const {
-            bulk_delete_lexicalentry: { deleted_entries }
-          } = data;
-          cache.updateQuery(
-            {
-              query: queryLexicalEntries,
-              variables: { id, entitiesMode }
-            },
-            data => ({
-              perspective: {
-                ...data.perspective,
-                lexical_entries: data.perspective.lexical_entries.filter(
-                  le => !deleted_entries.some(de => isEqual(le.id, de.id))
-                )
-              }
-            })
-          );
-        }
-      }).then(() => {
-        resetSelection();
+        this.setState({ entriesTotal: entriesTotal - selectedEntries.length + 1 });
       });
     };
 
@@ -564,102 +679,22 @@ class P extends React.Component {
       openNewModal(CompareModal, { perspectiveId: id, columns: fieldsText, entries: entries });
     };
 
-    /* Basic case-insensitive, case-sensitive compare. */
-    const ci_cs_compare = (str_a, str_b) => {
-      const result = str_a.toLowerCase().localeCompare(str_b.toLowerCase(), undefined, { numeric: true });
-      return result ? result : str_a.localeCompare(str_b, undefined, { numeric: true });
-    };
-
-    const orderEntries = es => {
-      if (!lexgraph_field_id) {
-        return es;
-      }
-
-      const sortedEntries = sortBy(es, e => {
-        const entities = e.entities.filter(entity => isEqual(entity.field_id, lexgraph_field_id));
-        if (entities.length > 0) {
-          return entities[0].content || "";
-        }
-        return "";
-      });
-
-      return sortedEntries;
-    };
-
-    const processEntries = flow([
-      // remove empty lexical entries, if not in edit mode
-      es => (mode !== "edit" ? es.filter(e => e.entities.length > 0) : es),
-      // apply filtering
-      es =>
-        !!filter && filter.length > 0
-          ? es.filter(
-              entry =>
-                !!entry.entities.find(
-                  entity => typeof entity.content === "string" && entity.content.indexOf(filter) >= 0
-                )
-            )
-          : es,
-      // apply sorting
-      es => {
-        // init
-        let [field, order] = [null, "a"];
-
-        // sort by 'Order' column or no sorting required
-        if (!sortByField) {
-          if (lexgraph_field_id) {
-            [field, order] = [lexgraph_field_id, "a"];
-          } else {
-            return es;
-          }
-        } else {
-          ({ field, order } = sortByField);
-        }
-
-        if (!field) {
-          field = lexgraph_field_id ? lexgraph_field_id : [66, 10];
-        }
-
-        if (isEqual(lexgraph_field_id, field)) {
-          return orderEntries(es);
-        }
-
-        const entitySortKeys = new Map();
-
-        /* Getting a sort key for each entry. */
-
-        for (const entry of es) {
-          const entities = entry.entities.filter(entity => isEqual(entity.field_id, field));
-
-          entities.sort(
-            (ea, eb) => ci_cs_compare(ea.content || "", eb.content || "") || ea.id[0] - eb.id[0] || ea.id[1] - eb.id[1]
-          );
-
-          entitySortKeys.set(
-            entry,
-            entities.length > 0 && entities[0].content ? entities[0].content : `${entities.length}`
-          );
-        }
-
-        es.sort(
-          (ea, eb) =>
-            ci_cs_compare(entitySortKeys.get(ea), entitySortKeys.get(eb)) || ea.id[0] - eb.id[0] || ea.id[1] - eb.id[1]
-        );
-
-        return order === "a" ? es : reverse(es);
-      }
-    ]);
-
     const created_id_str_set = {};
 
     for (const entry of createdEntries) {
-      created_id_str_set[id2str(entry.id)] = null;
+      created_id_str_set[id2str(entry)] = null;
     }
 
-    const newEntries = processEntries(
-      lexicalEntries.filter(e => Object.prototype.hasOwnProperty.call(created_id_str_set, id2str(e.id)))
+    // Put newly created entries at the top of page.
+    const newEntries = lexicalEntries.filter(e =>
+      Object.prototype.hasOwnProperty.call(created_id_str_set, id2str(e.id))
     );
 
-    const entries = processEntries(lexicalEntries.slice());
+    const pageEntries = lexicalEntries.filter(
+      entry => !Object.prototype.hasOwnProperty.call(created_id_str_set, id2str(entry.id))
+    );
+
+    const entries = lexicalEntries;
 
     const lexgraph_min = () => {
       if (!lexgraph_field_id) {
@@ -677,13 +712,122 @@ class P extends React.Component {
       return min_res;
     };
 
-    const dragAndDropEntries = (lexentry_id_source, lexentry_id_before, lexentry_id_after) => {
-      /* Need a valid source lexical entry and at least one of preceeding/succeeding entries. */
+    /* After a local change (entity substitution or reordering) we update the cached current page
+     * ourselves, so the table re-renders from the cache without a server round-trip.
+     * 'order' is the list of entries in the order the user sees after drag-and-drop. */
+    const updateCachedPage = ({ lexical_entry_id, old_entity, new_entity, order }) => {
+      if (!new_entity) {
+        return;
+      }
 
-      if (!lexentry_id_source || (!lexentry_id_before && !lexentry_id_after)) {
+      const order_index = new Map((order || []).map((entry, index) => [id2str(entry.id), index]));
+
+      client.cache.updateQuery({ query: queryLexicalEntries, variables: query_args }, data => {
+        const page = data?.perspective?.perspective_page;
+        const lexical_entries = page?.lexical_entries;
+
+        if (!lexical_entries) {
+          return data;
+        }
+
+        let changed = false;
+
+        const updated_entries = lexical_entries.map(lexical_entry => {
+          if (!isEqual(lexical_entry.id, lexical_entry_id)) {
+            return lexical_entry;
+          }
+
+          let entities;
+
+          if (old_entity) {
+            if (!lexical_entry.entities.some(entity => isEqual(entity.id, old_entity.id))) {
+              return lexical_entry;
+            }
+
+            entities = lexical_entry.entities.map(entity =>
+              isEqual(entity.id, old_entity.id) ? new_entity : entity
+            );
+          } else {
+            if (lexical_entry.entities.some(entity => isEqual(entity.id, new_entity.id))) {
+              return lexical_entry;
+            }
+
+            entities = [...lexical_entry.entities, new_entity];
+          }
+
+          changed = true;
+
+          return { ...lexical_entry, entities };
+        });
+
+        const ordered_entries = order_index.size
+          ? updated_entries
+              .map((lexical_entry, index) => ({ lexical_entry, index }))
+              .sort((a, b) => {
+                const a_index = order_index.has(id2str(a.lexical_entry.id))
+                  ? order_index.get(id2str(a.lexical_entry.id))
+                  : Infinity;
+                const b_index = order_index.has(id2str(b.lexical_entry.id))
+                  ? order_index.get(id2str(b.lexical_entry.id))
+                  : Infinity;
+
+                return a_index - b_index || a.index - b.index;
+              })
+              .map(({ lexical_entry }) => lexical_entry)
+          : updated_entries;
+
+        if (!changed && ordered_entries === updated_entries) {
+          return data;
+        }
+
+        return {
+          ...data,
+          perspective: {
+            ...data.perspective,
+            perspective_page: { ...page, lexical_entries: ordered_entries }
+          }
+        };
+      });
+    };
+
+    const dragAndDropEntries = async lexentry_id_source => {
+      /* The order the user sees right now; it is put into the cache once the mutation succeeds. */
+
+      const dropped_order = this.cards_order;
+
+      const finish_move = () => {
+        this.cards_order = null;
+
         this.setState({
           cards: []
         });
+      };
+
+      /* No reordering happened: the drag ended without crossing the middle of another row. */
+
+      if (!lexentry_id_source || !dropped_order || !dropped_order.length) {
+        finish_move();
+
+        return;
+      }
+
+      /* Neighbors are taken from the order at the moment of the drop, not from a stale closure. */
+
+      const dragged_index = dropped_order.findIndex(entry => isEqual(entry.id, lexentry_id_source));
+
+      if (dragged_index === -1) {
+        finish_move();
+
+        return;
+      }
+
+      const lexentry_id_before = dragged_index > 0 ? dropped_order[dragged_index - 1].id : null;
+      const lexentry_id_after = dragged_index < dropped_order.length - 1 ? dropped_order[dragged_index + 1].id : null;
+
+      /* Need at least one of preceeding/succeeding entries. */
+
+      if (!lexentry_id_before && !lexentry_id_after) {
+        finish_move();
 
         return;
       }
@@ -693,9 +837,7 @@ class P extends React.Component {
       if (!lexgraph_field_id) {
         window.logger.err(`Invalid ordering field id ${lexgraph_field_id}.`);
 
-        this.setState({
-          cards: []
-        });
+        finish_move();
 
         return;
       }
@@ -712,102 +854,215 @@ class P extends React.Component {
       if (!current_lexgraph_min && current_lexgraph_min !== "") {
         window.logger.err(`Invalid minimal ordering marker "${current_lexgraph_min}".`);
 
-        this.setState({
-          cards: []
-        });
+        finish_move();
 
         return;
       }
 
-      if (lexgraph_after < current_lexgraph_min) lexgraph_after = current_lexgraph_min;
+      /* Only clamp lexgraph_after when there is an actual next entry — if moving to last position,
+         lexgraph_after stays empty to signal "after everything". */
+      if (lexentry_id_after && lexgraph_after < current_lexgraph_min) lexgraph_after = current_lexgraph_min;
+
+      /* Dropped at the first position of the current page: bound the new marker by the last entry
+         of the previous page, otherwise the backend generates an unbounded marker and the entry
+         jumps somewhere into the middle of the previous page. */
+      if (!lexentry_id_before && offset > 0) {
+        try {
+          const prevPageQuery = await client.query({
+            query: queryLexicalEntries,
+            variables: {
+              ...query_args,
+              offset: offset - 1,
+              limit: 1
+            }
+          });
+
+          const prevPageEntries = prevPageQuery.data?.perspective?.perspective_page?.lexical_entries;
+
+          /* Created entries are prepended to every page, skip them to get the previous regular entry. */
+          const prevPageEntry = (prevPageEntries || []).find(
+            entry => !Object.prototype.hasOwnProperty.call(created_id_str_set, id2str(entry.id))
+          );
+
+          if (prevPageEntry) {
+            const prevPageLexgraphEntity = prevPageEntry.entities.find(
+              e => isEqual(e.field_id, lexgraph_field_id)
+            );
+
+            if (prevPageLexgraphEntity && prevPageLexgraphEntity.content) {
+              lexgraph_before = prevPageLexgraphEntity.content;
+            }
+          }
+        } catch (err) {
+          window.logger.err(`Error fetching previous page for marker calculation: ${err}`);
+        }
+      }
+
+      /* Dropped at the last position of the current page: bound the new marker by the first entry
+         of the next page, otherwise the backend generates an unbounded marker and the entry jumps
+         to the end of the whole document instead of the end of the current page. */
+      if (!lexentry_id_after) {
+        try {
+          /* 'createdEntries' is intentionally the same as for the current page: clearing it would
+             re-include created entries into the regular listing and shift the next page's window,
+             so the "first entry of the next page" could turn out to be the last entry of this page
+             (leading to 'marker before >= marker after' on the server). */
+          const nextPageQuery = await client.query({
+            query: queryLexicalEntries,
+            variables: {
+              ...query_args,
+              offset: offset + limit,
+              limit: 1
+            }
+          });
+
+          const nextPageEntries = nextPageQuery.data?.perspective?.perspective_page?.lexical_entries;
+
+          /* Created entries are prepended to every page, skip them to get the real next entry. */
+          const nextPageEntry = (nextPageEntries || []).find(
+            entry => !Object.prototype.hasOwnProperty.call(created_id_str_set, id2str(entry.id))
+          );
+
+          if (nextPageEntry) {
+            const nextPageLexgraphEntity = nextPageEntry.entities.find(
+              e => isEqual(e.field_id, lexgraph_field_id)
+            );
+
+            if (nextPageLexgraphEntity && nextPageLexgraphEntity.content) {
+              lexgraph_after = nextPageLexgraphEntity.content;
+            }
+          }
+        } catch (err) {
+          window.logger.err(`Error fetching next page for marker calculation: ${err}`);
+        }
+      }
+
+      /* A prepended created entry can have a marker inconsistent with the regular ordering (it is
+         shown at the top regardless of its marker), so the bounds above may get inverted. Fall back
+         to the first regular entry of the page as the upper bound to keep the bounds valid. */
+      if (lexgraph_before && lexgraph_after && lexgraph_before >= lexgraph_after) {
+        const first_regular_entry = lexicalEntries.find(
+          entry => !Object.prototype.hasOwnProperty.call(created_id_str_set, id2str(entry.id))
+        );
+
+        const first_regular_marker = first_regular_entry ? get_lexgraph_marker(first_regular_entry.id) : "";
+
+        if (first_regular_marker && lexgraph_before < first_regular_marker) {
+          lexgraph_after = first_regular_marker;
+        }
+      }
 
       /* If for some reason the entry being moved does not have an ordering marker, we create one. */
 
       if (!entity) {
+        /* 'create_entity' accepts only the upper bound, so the marker it creates is not necessarily
+           between the actual neighbors (e.g. when moving to the first position of a page it can
+           land in the middle of the previous page). Reposition it with both bounds afterwards. */
         createEntity({
           variables: {
             parent_id: lexentry_id_source,
             field_id: lexgraph_field_id,
             lexgraph_after
-          },
-          update: (
-            cache,
-            {
-              data: {
-                create_entity: { entity }
-              }
+          }
+        }).then(
+          ({ data: mutation_data }) => {
+            const created_entity = mutation_data?.create_entity?.entity;
+
+            if (!created_entity) {
+              finish_move();
+
+              return;
             }
-          ) => {
-            cache.updateQuery(
-              {
-                query: queryLexicalEntries,
-                variables: { id, entitiesMode }
+
+            /* No neighbors with ordering markers: there is nothing to reposition against. */
+            if (!lexgraph_before && !lexgraph_after) {
+              updateCachedPage({
+                lexical_entry_id: lexentry_id_source,
+                old_entity: null,
+                new_entity: created_entity,
+                order: dropped_order
+              });
+
+              finish_move();
+
+              return;
+            }
+
+            updateLexgraph({
+              variables: {
+                id: created_entity.id,
+                lexgraph_before,
+                lexgraph_after
+              }
+            }).then(
+              ({ data: update_data }) => {
+                /* The updated entity replaces the created one; put it into the cached page ourselves. */
+                updateCachedPage({
+                  lexical_entry_id: lexentry_id_source,
+                  old_entity: null,
+                  new_entity: update_data?.update_entity_content?.entity || created_entity,
+                  order: dropped_order
+                });
+
+                finish_move();
               },
-              data => {
-                const lexical_entries = data.perspective.lexical_entries.filter(le => !isEqual(le.id, lexicalentry.id));
-                const lexicalentry_updated = { ...lexicalentry, entities: [...lexicalentry.entities, entity] };
-                return {
-                  perspective: {
-                    ...data.perspective,
-                    lexical_entries: [...lexical_entries, lexicalentry_updated]
-                  }
-                };
+              error => {
+                window.logger.err(`Error updating ordering marker: ${error}`);
+
+                finish_move();
               }
             );
-          }
-        });
+          },
+          error => {
+            window.logger.err(`Error creating ordering marker: ${error}`);
 
-        this.setState({
-          cards: []
-        });
+            finish_move();
+          }
+        );
 
         return;
       }
 
-      /* Standard lexical entry ordering move. */
+      /* Without at least one bound the backend would clear the marker, so there is nothing to
+         update the position against. */
+
+      if (!lexgraph_before && !lexgraph_after) {
+        window.logger.err("No ordering markers around the drop position.");
+
+        finish_move();
+
+        return;
+      }
+
+      /* Standard lexical entry ordering move. 'update_entity_content' replaces the ordering entity,
+         and we put the returned entity and the new order into the cached page ourselves. */
 
       updateLexgraph({
         variables: {
           id: entity.id,
           lexgraph_before,
           lexgraph_after
-        },
-        refetchQueries: [
-          {
-            query: queryLexicalEntries,
-            variables: {
-              id,
-              entitiesMode
-            }
-          }
-        ],
-        awaitRefetchQueries: true
+        }
       }).then(
-        data => {
-          this.setState({
-            cards: []
+        ({ data: mutation_data }) => {
+          updateCachedPage({
+            lexical_entry_id: lexentry_id_source,
+            old_entity: entity,
+            new_entity: mutation_data?.update_entity_content?.entity,
+            order: dropped_order
           });
+
+          finish_move();
         },
         error => {
-          this.setState({
-            cards: []
-          });
+          window.logger.err(`Error updating ordering marker: ${error}`);
+
+          finish_move();
         }
       );
     };
 
-    const _ROWS_PER_PAGE = lexgraph_field_id ? entries.length : ROWS_PER_PAGE;
-
-    const pageEntries =
-      entries.length > _ROWS_PER_PAGE ? take(drop(entries, _ROWS_PER_PAGE * (page - 1)), _ROWS_PER_PAGE) : entries;
-
-    // Put newly created entries at the top of page.
-    const e = [
-      ...newEntries,
-      ...pageEntries.filter(
-        pageEntry => !Object.prototype.hasOwnProperty.call(created_id_str_set, id2str(pageEntry.id))
-      )
-    ];
+    const e = [...newEntries, ...pageEntries];
 
     // join fields and columns
     // {
@@ -933,16 +1188,22 @@ class P extends React.Component {
     /* /isTableLanguagesPublish */
 
     const moveListItem = (dragIndex, hoverIndex, prevCards) => {
-      this.setState({
-        cards: update(prevCards, {
-          $splice: [
-            [dragIndex, 1],
-            [hoverIndex, 0, prevCards[dragIndex]]
-          ]
-        })
+      /* 'this.cards_order' is the order from the previous hover move; using it as the base keeps
+         the position correct even when React has not committed the previous state update yet. */
+      const base = this.cards_order || prevCards;
+
+      /* update() applies splices sequentially: removal at dragIndex shifts the tail left,
+         and inserting at the original hoverIndex lands the item right after the hovered row. */
+      const cards = update(base, {
+        $splice: [
+          [dragIndex, 1],
+          [hoverIndex, 0, base[dragIndex]]
+        ]
       });
 
-      this.setState({ move: true });
+      this.cards_order = cards;
+
+      this.setState({ cards, move: true });
     };
 
     function* allEntriesGenerator() {
@@ -991,7 +1252,7 @@ class P extends React.Component {
               <Button
                 icon={<i className="lingvo-icon lingvo-icon_delete" />}
                 content={this.context("Remove lexical entries")}
-                onClick={removeEntries}
+                onClick={this.removeEntries}
                 disabled={selectedEntries.length < 1}
                 className="lingvo-button-red lingvo-perspective-button"
               />
@@ -1048,6 +1309,7 @@ class P extends React.Component {
                 <TableBody
                   perspectiveId={id}
                   entitiesMode={entitiesMode}
+                  offset={offset}
                   entries={(this.state.cards.length && this.state.cards) || items}
                   allEntriesGenerator={allEntriesGenerator}
                   columns={fields}
@@ -1068,30 +1330,33 @@ class P extends React.Component {
                   moveListItem={moveListItem}
                   dragAndDropEntries={dragAndDropEntries}
                   dnd_enabled={this.state.dnd_enabled}
+                  queryArgs={query_args}
                 />
               </Table>
             </DndProvider>
           )}
         </div>
 
-        {!!_ROWS_PER_PAGE && (
-          <Pagination
-            urlBased
-            activePage={page}
-            pageSize={_ROWS_PER_PAGE}
-            totalItems={entries.length}
-            showTotal
-            onPageChanged={() => {
-              const scrollContainer = document.querySelector(".lingvo-scrolling-tab__table");
-              smoothScroll(0, 0, null, scrollContainer);
-              if (isTableLanguagesPublish) {
-                this.resetCheckedColumn();
-                this.resetCheckedAll();
-              }
-            }}
-            className="lingvo-pagination-block_perspective"
-          />
-        )}
+        <Pagination
+          urlBased={!filter.length}
+          activePage={page}
+          pageSize={pageSize}
+          totalItems={entriesTotal}
+          showTotal
+          onPageSizeChanged={onPageSizeChanged}
+          onPageChanged={newPage => {
+            if (changePage) {
+              changePage(newPage);
+            }
+            const scrollContainer = document.querySelector(".lingvo-scrolling-tab__table");
+            smoothScroll(0, 0, null, scrollContainer);
+            if (isTableLanguagesPublish) {
+              this.resetCheckedColumn();
+              this.resetCheckedAll();
+            }
+          }}
+          className="lingvo-pagination-block_perspective"
+        />
       </div>
     );
   }
@@ -1119,13 +1384,26 @@ P.propTypes = {
   updateLexgraph: PropTypes.func.isRequired,
   selectLexicalEntry: PropTypes.func.isRequired,
   resetEntriesSelection: PropTypes.func.isRequired,
+  resetAddedLexes: PropTypes.func.isRequired,
+  removeAddedLexes: PropTypes.func.isRequired,
   openModal: PropTypes.func.isRequired,
   closeModal: PropTypes.func.isRequired,
   createdEntries: PropTypes.array.isRequired,
   selectedEntries: PropTypes.array.isRequired,
   user: PropTypes.object.isRequired,
   reRender: PropTypes.func,
-  activeDndProvider: PropTypes.bool
+  activeDndProvider: PropTypes.bool,
+  client: PropTypes.object,
+  limit: PropTypes.number,
+  offset: PropTypes.number,
+  pageSize: PropTypes.number,
+  onPageSizeChanged: PropTypes.func,
+  changePage: PropTypes.func,
+  isEditMode: PropTypes.bool,
+  isCaseSens: PropTypes.bool,
+  isRegexp: PropTypes.bool,
+  isAscending: PropTypes.bool,
+  sortingField: PropTypes.array
 };
 
 P.defaultProps = {
@@ -1138,13 +1416,17 @@ const PerspectiveView = compose(
     ({ user, perspective: { orderedSortByField, createdEntries, selectedEntries } }) => ({
       user,
       sortByField: orderedSortByField,
-      createdEntries,
-      selectedEntries
+      selectedEntries,
+      createdEntries: createdEntries.map(lex => lex.id),
+      sortingField: orderedSortByField?.field,
+      isAscending: (orderedSortByField?.order ?? "a") === "a"
     }),
     dispatch =>
       bindActionCreators(
         {
           addLexicalEntry,
+          resetAddedLexes,
+          removeAddedLexes,
           setSortByField: setOrderedSortByField,
           resetSortByField: resetOrderedSortByField,
           selectLexicalEntry,
@@ -1153,7 +1435,13 @@ const PerspectiveView = compose(
           closeModal
         },
         dispatch
-      )
+      ),
+    (stateProps, dispatchProps, ownProps) => ({
+      ...ownProps,
+      ...stateProps,
+      ...dispatchProps,
+      sortingField: stateProps.sortingField ?? ownProps.sortingField
+    })
   ),
   graphql(createEntityMutation, { name: "createEntity" }),
   graphql(createLexicalEntryMutation, { name: "createLexicalEntry" }),
@@ -1161,8 +1449,35 @@ const PerspectiveView = compose(
   graphql(removeLexicalEntriesMutation, { name: "removeLexicalEntries" }),
   graphql(updateLexgraphMutation, { name: "updateLexgraph" }),
   graphql(queryLexicalEntries, {
-    options: { notifyOnNetworkStatusChange: true }
-  })
+    options: props => ({
+      notifyOnNetworkStatusChange: true,
+      /* Every page is a separate cache entry, and after add/remove/reorder the cached pages are stale
+       * (positions and markers on following pages change), so we always fetch the page from the server
+       * when it is opened (on mount and on page/filter/sort change).
+       *
+       * 'nextFetchPolicy: "cache-first"' is essential: with a plain 'network-only' any write to the
+       * cache that affects this page (editing an entity, drag-and-drop, publishing) makes Apollo
+       * re-fetch the whole page from the server. With 'cache-first' after the initial fetch such
+       * changes only re-render the table from the cache, and an explicit data.refetch() still goes
+       * to the server. */
+      fetchPolicy: "network-only",
+      nextFetchPolicy: "cache-first",
+      variables: {
+        id: props.id,
+        entitiesMode: props.entitiesMode,
+        filter: props.filter,
+        isEditMode: props.isEditMode,
+        isCaseSens: props.isCaseSens,
+        isRegexp: props.isRegexp,
+        isAscending: props.isAscending,
+        sortingField: props.sortingField,
+        limit: props.limit,
+        offset: props.offset,
+        createdEntries: props.createdEntries
+      }
+    })
+  }),
+  withApollo
 )(P);
 
 export const queryLexicalEntry = gql`
@@ -1413,8 +1728,14 @@ const PerspectiveViewWrapper = ({
   data,
   filter,
   sortByField,
-  activeDndProvider
+  isCaseSens,
+  isRegexp,
+  activeDndProvider,
+  changePage
 }) => {
+  /* Number of entries per page is editable in the pagination block, see the 'Pagination' component. */
+  const [pageSize, setPageSize] = useState(DEFAULT_ROWS_PER_PAGE);
+
   if (data.error) {
     return null;
   }
@@ -1442,6 +1763,10 @@ const PerspectiveViewWrapper = ({
     console.log("Refetched 'queryPerspective'");
   };
 
+  // By default corpora entries are ordered by the 'Order' column, if it exists.
+  const lexgraph_column = columns.find(column => column.field.english_translation === "Order");
+  const sortingField = sortByField?.field ?? (lexgraph_column ? lexgraph_column.field_id : null);
+
   return (
     <PerspectiveView
       id={id}
@@ -1449,8 +1774,17 @@ const PerspectiveViewWrapper = ({
       mode={mode}
       entitiesMode={entitiesMode}
       page={page}
+      limit={pageSize}
+      offset={pageSize * (page - 1)}
+      pageSize={pageSize}
+      onPageSizeChanged={setPageSize}
       filter={filter}
       sortByField={sortByField}
+      sortingField={sortingField}
+      isEditMode={mode === "edit"}
+      isCaseSens={isCaseSens}
+      isRegexp={isRegexp}
+      changePage={changePage}
       columns={columns}
       reRender={reRender}
       activeDndProvider={activeDndProvider}
@@ -1465,13 +1799,19 @@ PerspectiveViewWrapper.propTypes = {
   mode: PropTypes.string.isRequired,
   entitiesMode: PropTypes.string.isRequired,
   filter: PropTypes.string,
+  isCaseSens: PropTypes.bool,
+  isRegexp: PropTypes.bool,
   data: PropTypes.object.isRequired,
   sortByField: PropTypes.object,
-  activeDndProvider: PropTypes.bool
+  activeDndProvider: PropTypes.bool,
+  changePage: PropTypes.func
 };
 
 PerspectiveViewWrapper.defaultProps = {
+  page: 1,
   filter: "",
+  isCaseSens: true,
+  isRegexp: false,
   sortByField: null
 };
 

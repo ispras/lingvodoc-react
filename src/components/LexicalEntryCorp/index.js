@@ -8,7 +8,6 @@ import { flow, isEqual } from "lodash";
 import PropTypes from "prop-types";
 import { compose } from "recompose";
 
-import { queryCounter } from "backend";
 import { queryLexicalEntries } from "components/CorporaView";
 import { deleteMarkupGroupMutation, refetchLexicalEntries } from "components/JoinMarkupsModal";
 import TranslationContext from "Layout/TranslationContext";
@@ -70,9 +69,31 @@ const removeEntityMutation = gql`
   }
 `;
 
+/*
+ * The backend replaces the entity with a new one on content update, so we request the resulting
+ * entity to put it into the cache ourselves instead of refetching the whole page from the server.
+ * The selection must match the entity fields of 'queryLexicalEntries'.
+ */
 const updateEntityMutation = gql`
   mutation updateEntity($id: LingvodocID!, $content: String!, $markups: [ObjectVal]) {
     update_entity_content(id: $id, content: $content, markups: $markups) {
+      entity {
+        id
+        parent_id
+        field_id
+        link_id
+        self_id
+        created_at
+        locale_id
+        content
+        published
+        accepted
+        additional_metadata {
+          link_perspective_id
+          markups
+        }
+        is_subject_for_parsing
+      }
       triumph
     }
   }
@@ -164,7 +185,8 @@ const Entities = ({
   removeEntity,
   updateEntity,
   client,
-  number
+  number,
+  queryArgs
   }) => {
 
   const filters = [
@@ -210,17 +232,19 @@ const Entities = ({
       }
     });
 
-    const data_perspective = client.readQuery({
-      query: queryLexicalEntries,
-      variables: {
-        id: perspectiveId,
-        entitiesMode
-      }
-    });
+    const data_perspective = queryArgs
+      ? client.readQuery({
+          query: queryLexicalEntries,
+          variables: queryArgs
+        })
+      : null;
 
-    const {
-      perspective: { lexical_entries }
-    } = data_perspective;
+    if (!data_perspective) {
+      setEdit(false);
+      return;
+    }
+
+    const lexical_entries = data_perspective.perspective.perspective_page.lexical_entries;
 
     const entry_id_str = id2str(entry.id);
 
@@ -256,10 +280,7 @@ const Entities = ({
 
           client.writeQuery({
             query: queryLexicalEntries,
-            variables: {
-              id: perspectiveId,
-              entitiesMode
-            },
+            variables: queryArgs,
             data: data_perspective
           });
         }
@@ -271,6 +292,61 @@ const Entities = ({
     setEdit(false);
 
   }, [edit]);
+
+  /* The backend replaces an updated entity with a new one (with a new id), so we substitute it
+   * in the cached current page ourselves; the table then re-renders from the cache without a
+   * server round-trip, and no refetch of the lexical entry is needed. */
+  const substitute_cached_entity = useCallback((old_entity, new_entity) => {
+    if (!queryArgs || !new_entity) {
+      return false;
+    }
+
+    let substituted = false;
+
+    client.cache.updateQuery({ query: queryLexicalEntries, variables: queryArgs }, data => {
+      const lexical_entries = data?.perspective?.perspective_page?.lexical_entries;
+
+      if (!lexical_entries) {
+        return data;
+      }
+
+      const updated_entries = lexical_entries.map(lexical_entry => {
+        if (!isEqual(lexical_entry.id, entry.id)) {
+          return lexical_entry;
+        }
+
+        if (!lexical_entry.entities.some(entity => isEqual(entity.id, old_entity.id))) {
+          return lexical_entry;
+        }
+
+        substituted = true;
+
+        return {
+          ...lexical_entry,
+          entities: lexical_entry.entities.map(entity =>
+            isEqual(entity.id, old_entity.id) ? new_entity : entity
+          )
+        };
+      });
+
+      if (!substituted) {
+        return data;
+      }
+
+      return {
+        ...data,
+        perspective: {
+          ...data.perspective,
+          perspective_page: {
+            ...data.perspective.perspective_page,
+            lexical_entries: updated_entries
+          }
+        }
+      };
+    });
+
+    return substituted;
+  }, [client, entry.id, queryArgs]);
 
   const create = useCallback((content, self_id, metadata=null) => {
 
@@ -314,59 +390,30 @@ const Entities = ({
 
   }, [is_being_created]);
 
-  const publish = useCallback((entity, published) => {
+  /* Updates a flag of the cached entity; the table re-renders from the cache, with no server
+   * requests besides the mutation itself. */
+  const update_cached_flag = useCallback((entity, field, value) => {
+    const entity_cache_id = client.cache.identify(entity);
 
+    if (entity_cache_id) {
+      client.cache.modify({
+        id: entity_cache_id,
+        fields: { [field]: () => value }
+      });
+    }
+  }, [client]);
+
+  const publish = useCallback((entity, published) => {
     publishEntity({
-      variables: { id: entity.id, published },
-      refetchQueries: [
-        {
-          query: lexicalEntryQuery,
-          variables: {
-            id: entry.id,
-            entitiesMode: "all"
-          }
-        },
-        {
-          query: lexicalEntryQuery,
-          variables: {
-            id: entry.id,
-            entitiesMode: "published"
-          }
-        },
-        {
-          query: queryCounter,
-          variables: {
-            id: perspectiveId,
-            mode: "published"
-          }
-        }
-      ],
-      awaitRefetchQueries: true
-    }).then(() => update_check());
-  }, []);
+      variables: { id: entity.id, published }
+    }).then(() => update_cached_flag(entity, "published", published));
+  }, [update_cached_flag]);
 
   const accept = useCallback((entity, accepted) => {
     acceptEntity({
-      variables: { id: entity.id, accepted },
-      refetchQueries: [
-        {
-          query: lexicalEntryQuery,
-          variables: {
-            id: entry.id,
-            entitiesMode: "all"
-          }
-        },
-        {
-          query: lexicalEntryQuery,
-          variables: {
-            id: entry.id,
-            entitiesMode: "published"
-          }
-        }
-      ],
-      awaitRefetchQueries: true
-    }).then(() => update_check());
-  }, []);
+      variables: { id: entity.id, accepted }
+    }).then(() => update_cached_flag(entity, "accepted", accepted));
+  }, [update_cached_flag]);
 
   const remove = useCallback((entity, entryId) => {
     
@@ -481,33 +528,19 @@ const Entities = ({
     }
 
     updateEntity({
-      variables: { id: entity.id, content, markups },
-      refetchQueries: [
-        {
-          query: lexicalEntryQuery,
-          variables: {
-            id: entry.id,
-            entitiesMode: "all"
-          }
-        },
-        {
-          query: lexicalEntryQuery,
-          variables: {
-            id: entry.id,
-            entitiesMode: "published"
-          }
-        }
-      ],
-      awaitRefetchQueries: true
-    }).then(() => {
+      variables: { id: entity.id, content, markups }
+    }).then(({ data: mutation_data }) => {
       const update_set2 = update_set;
 
       delete update_set2[entity_id_str];
       setUpdateSet(update_set2);
 
-      update_check();
+      /* The mutation returns the re-created entity; put it into the cached page instead of refetching. */
+      substitute_cached_entity(entity, mutation_data?.update_entity_content?.entity);
+
+      setEdit(false);
     });
-  }, [update_set]);
+  }, [update_set, substitute_cached_entity]);
 
   const splitEntity = ({
     entity,
@@ -626,7 +659,8 @@ const Entities = ({
     resetCheckedColumn,
     checkedAll,
     resetCheckedAll,
-    number
+    number,
+    queryArgs
   };
 
   const Component = getComponent(column.data_type);
@@ -730,7 +764,8 @@ Entities.propTypes = {
   resetCheckedColumn: PropTypes.func,
   resetCheckedAll: PropTypes.func,
   reRender: PropTypes.func,
-  number: PropTypes.string
+  number: PropTypes.string,
+  queryArgs: PropTypes.object
 };
 
 Entities.defaultProps = {

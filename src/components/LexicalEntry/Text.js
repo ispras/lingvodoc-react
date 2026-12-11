@@ -101,6 +101,12 @@ class TextEntityContent extends React.Component {
               <Input
                 className="lingvo-input-action"
                 onChange={(event, target) => this.setState({ content: target.value })}
+                onKeyDown={event => {
+                  // Enter saves the entry, the same way as in LexicalEntryCorp/Text.
+                  if (event.code === "Enter" && !event.ctrlKey && this.state.content && !is_being_updated) {
+                    this.onEdit();
+                  }
+                }}
                 value={this.state.content}
               />
             )}

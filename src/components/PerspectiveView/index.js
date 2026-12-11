@@ -31,7 +31,7 @@ import smoothScroll from "utils/smoothscroll";
 import TableBody from "./TableBody";
 import TableHeader from "./TableHeader";
 
-const ROWS_PER_PAGE = 20;
+const DEFAULT_ROWS_PER_PAGE = 20;
 
 const ModalContentWrapper = styled("div")`
   min-height: 15vh;
@@ -501,6 +501,8 @@ class P extends React.Component {
       sortingField,
       limit,
       offset,
+      pageSize,
+      onPageSizeChanged,
       changePage,
       onUnpublishedOnly,
       localPermissionData,
@@ -843,9 +845,10 @@ class P extends React.Component {
         <Pagination
           urlBased={!filter.length}
           activePage={page}
-          pageSize={ROWS_PER_PAGE}
+          pageSize={pageSize}
           totalItems={entriesTotal}
           showTotal
+          onPageSizeChanged={onPageSizeChanged}
           onPageChanged={newPage => {
             if (changePage) {
               changePage(newPage);
@@ -892,6 +895,8 @@ P.propTypes = {
   selectedEntries: PropTypes.array.isRequired,
   user: PropTypes.object.isRequired,
   reRender: PropTypes.func,
+  pageSize: PropTypes.number,
+  onPageSizeChanged: PropTypes.func,
   changePage: PropTypes.func
 };
 
@@ -942,7 +947,19 @@ const PerspectiveView = compose(
     )
   }),
   graphql(queryLexicalEntries, {
-    options: { notifyOnNetworkStatusChange: true }
+    options: {
+      notifyOnNetworkStatusChange: true,
+      /* Every page is a separate cache entry, and after add/remove the cached pages are stale
+       * (positions and markers on following pages change), so we always fetch the page from the server
+       * when it is opened (on mount and on page/filter/sort change).
+       *
+       * 'nextFetchPolicy: "cache-first"' is essential: with a plain 'network-only' any write to the
+       * cache that affects this page (editing an entity, publishing) makes Apollo re-fetch the whole
+       * page from the server. With 'cache-first' after the initial fetch such changes only re-render
+       * the table from the cache, and an explicit data.refetch() still goes to the server. */
+      fetchPolicy: "network-only",
+      nextFetchPolicy: "cache-first"
+    }
   }),
   withApollo
 )(P);
@@ -1201,6 +1218,9 @@ const PerspectiveViewWrapper = ({
 }) => {
   const [unpublishedOnly, setUnpublishedOnly] = useState(false);
 
+  /* Number of entries per page is editable in the pagination block, see the 'Pagination' component. */
+  const [pageSize, setPageSize] = useState(DEFAULT_ROWS_PER_PAGE);
+
   if (data.error) {
     return null;
   }
@@ -1236,8 +1256,10 @@ const PerspectiveViewWrapper = ({
       mode={mode}
       entitiesMode={mode === "publish" && unpublishedOnly ? "unpublished" : entitiesMode}
       page={page}
-      limit={ROWS_PER_PAGE}
-      offset={ROWS_PER_PAGE * (page - 1)}
+      limit={pageSize}
+      offset={pageSize * (page - 1)}
+      pageSize={pageSize}
+      onPageSizeChanged={setPageSize}
       filter={filter}
       isEditMode={mode === "edit"}
       isCaseSens={isCaseSens}

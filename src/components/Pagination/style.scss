@@ -12,6 +12,11 @@
     padding: 0 4px 0 0;
   }
 
+  &__page-size {
+    margin-left: 48px;
+    white-space: nowrap;
+  }
+
   &__pages {
     flex: 1 1 auto;
     text-align: right;
@@ -64,7 +69,7 @@
       margin-left: 0;
       padding-top: 6px;
     }
-    
+
     &__total {
       padding-bottom: 6px;
       padding-left: 4px;
@@ -94,7 +99,7 @@
     line-height: 22px !important;
     justify-content: center !important;
     outline: none !important;
-    transition: background-color .1s ease, box-shadow .1s ease, color .1s ease, border-color .1s ease !important;
+    transition: background-color 0.1s ease, box-shadow 0.1s ease, color 0.1s ease, border-color 0.1s ease !important;
 
     &::before {
       content: none !important;
@@ -132,7 +137,6 @@
       font-size: 18px !important;
       font-weight: normal !important;
     }
-    
   }
 
   &.ui.menu .item.disabled,
@@ -146,4 +150,3 @@
     flex-wrap: wrap !important;
   }
 }
-

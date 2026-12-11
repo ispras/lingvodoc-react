@@ -26,6 +26,7 @@ const Cell = ({
   disabled,
   reRender,
   number,
+  queryArgs,
   // eslint-disable-next-line arrow-body-style
 }) => {
   return (
@@ -48,6 +49,7 @@ const Cell = ({
         disabled={disabled}
         reRender={reRender}
         number={number}
+        queryArgs={queryArgs}
       />
     </Table.Cell>
   );
