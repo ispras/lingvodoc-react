@@ -34,7 +34,7 @@ import smoothScroll from "utils/smoothscroll";
 import TableBody from "./TableBody";
 import TableHeader from "./TableHeader";
 
-const ROWS_PER_PAGE = 20;
+const DEFAULT_ROWS_PER_PAGE = 20;
 
 const ModalContentWrapper = styled("div")`
   min-height: 15vh;
@@ -501,6 +501,8 @@ class P extends React.Component {
       activeDndProvider,
       limit,
       offset,
+      pageSize,
+      onPageSizeChanged,
       changePage,
       isEditMode,
       isCaseSens,
@@ -1338,9 +1340,10 @@ class P extends React.Component {
         <Pagination
           urlBased={!filter.length}
           activePage={page}
-          pageSize={ROWS_PER_PAGE}
+          pageSize={pageSize}
           totalItems={entriesTotal}
           showTotal
+          onPageSizeChanged={onPageSizeChanged}
           onPageChanged={newPage => {
             if (changePage) {
               changePage(newPage);
@@ -1393,6 +1396,8 @@ P.propTypes = {
   client: PropTypes.object,
   limit: PropTypes.number,
   offset: PropTypes.number,
+  pageSize: PropTypes.number,
+  onPageSizeChanged: PropTypes.func,
   changePage: PropTypes.func,
   isEditMode: PropTypes.bool,
   isCaseSens: PropTypes.bool,
@@ -1728,6 +1733,9 @@ const PerspectiveViewWrapper = ({
   activeDndProvider,
   changePage
 }) => {
+  /* Number of entries per page is editable in the pagination block, see the 'Pagination' component. */
+  const [pageSize, setPageSize] = useState(DEFAULT_ROWS_PER_PAGE);
+
   if (data.error) {
     return null;
   }
@@ -1766,8 +1774,10 @@ const PerspectiveViewWrapper = ({
       mode={mode}
       entitiesMode={entitiesMode}
       page={page}
-      limit={ROWS_PER_PAGE}
-      offset={ROWS_PER_PAGE * (page - 1)}
+      limit={pageSize}
+      offset={pageSize * (page - 1)}
+      pageSize={pageSize}
+      onPageSizeChanged={setPageSize}
       filter={filter}
       sortByField={sortByField}
       sortingField={sortingField}
