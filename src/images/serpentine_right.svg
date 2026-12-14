@@ -1,0 +1,21 @@
+<svg width="170" height="560" viewBox="0 0 170 560" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <g transform="translate(170 0) scale(-1 1)">
+    <!-- serpentine streamers -->
+    <path d="M85 14 C150 36 150 54 85 84 C20 114 20 150 85 180 C150 210 150 250 85 280 C20 310 20 350 85 380 C150 410 150 450 85 480 C20 505 20 535 85 546" stroke="#FF5A5F" stroke-width="15" stroke-linecap="round"/>
+    <path d="M115 12 C70 30 70 62 115 84 C160 106 160 154 115 180 C70 206 70 254 115 280 C160 306 160 354 115 380 C70 406 70 454 115 480 C160 506 160 534 115 548" stroke="#F4C854" stroke-width="9" stroke-linecap="round"/>
+    <path d="M55 18 C100 38 100 40 55 60 C10 82 10 118 55 140 C100 162 100 198 55 220 C10 242 10 278 55 300 C100 322 100 358 55 380 C10 402 10 438 55 460 C100 480 100 520 55 540 C25 548 25 552 55 544" stroke="#57B894" stroke-width="6" stroke-linecap="round"/>
+    <!-- confetti -->
+    <circle cx="24" cy="44" r="5" fill="#6C63FF"/>
+    <circle cx="146" cy="122" r="4" fill="#FF6584"/>
+    <circle cx="34" cy="238" r="6" fill="#F4C854"/>
+    <circle cx="139" cy="322" r="5" fill="#6C63FF"/>
+    <circle cx="46" cy="430" r="4" fill="#FF6584"/>
+    <circle cx="132" cy="506" r="5" fill="#57B894"/>
+    <rect x="133" y="58" width="9" height="9" rx="2" transform="rotate(24 133 58)" fill="#FF6584"/>
+    <rect x="20" y="150" width="8" height="8" rx="2" transform="rotate(-18 20 150)" fill="#57B894"/>
+    <rect x="140" y="232" width="9" height="9" rx="2" transform="rotate(32 140 232)" fill="#FF5A5F"/>
+    <rect x="22" y="344" width="8" height="8" rx="2" transform="rotate(-26 22 344)" fill="#6C63FF"/>
+    <rect x="130" y="420" width="8" height="8" rx="2" transform="rotate(18 130 420)" fill="#F4C854"/>
+    <rect x="32" y="520" width="8" height="8" rx="2" transform="rotate(30 32 520)" fill="#6C63FF"/>
+  </g>
+</svg>
