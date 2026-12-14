@@ -96,6 +96,17 @@
     }
   }
 
+  .new-year-theme &_platform {
+    /* new year decor: serpentine on the sides */
+    background: url("../../images/serpentine.svg") left calc(50% - 645px) center no-repeat,
+      url("../../images/serpentine_right.svg") right calc(50% - 645px) center no-repeat;
+    background-size: 170px 560px;
+
+    @media only screen and (max-device-width: 1100px), only screen and (max-width: 1100px) {
+      background: none;
+    }
+  }
+
   &_advantages {
     background: #f4f6f8;
     padding-top: 100px;

@@ -4,6 +4,8 @@ import { Link } from "react-router-dom";
 import { Accordion, Transition } from "semantic-ui-react";
 
 import Footer from "components/Footer";
+// eslint-disable-next-line import/no-unresolved
+import config from "config";
 import TranslationContext from "Layout/TranslationContext";
 
 import imageAddFiles from "../../images/advantages_add_files.svg";
@@ -14,6 +16,7 @@ import imageLanguages from "../../images/book_lover.svg";
 import imageCreators from "../../images/conference_call.svg";
 import imageSupport from "../../images/connecting.svg";
 import imageMain from "../../images/girl_and_cat.png";
+import imageMainNewYear from "../../images/girl_and_cat_ny.png";
 import imageTools from "../../images/noted.svg";
 import imageDashboard from "../../images/responsive.svg";
 import imageGrants from "../../images/winners.svg";
@@ -21,6 +24,8 @@ import imageGrants from "../../images/winners.svg";
 import PromoVideo from "./PromoVideo";
 
 import "./styles.scss";
+
+const mainImage = config.newYearTheme ? imageMainNewYear : imageMain;
 
 const TopSectionSelector = () => {
   const { isAuthenticated } = useSelector(state => state.auth);
@@ -53,7 +58,7 @@ const TopSectionSelector = () => {
   );
 
   return (
-    <div className="lingvodoc-page">
+    <div className={`lingvodoc-page${config.newYearTheme ? " new-year-theme" : ""}`}>
       <div className="top-section-selector lingvodoc-page__content">
         <div className="background-main-page">
           <div className="main-page">
@@ -106,7 +111,7 @@ const TopSectionSelector = () => {
           </Transition>
         </div>
 
-        <div className="lingvo-main-block">
+        <div className="lingvo-main-block lingvo-main-block_platform">
           <div className="lingvo-main-block__content">
             <h2 className="lingvo-main-block__title">{getTranslation("LingvoDoc is a linguistic platform") + "."}</h2>
             <div className="lingvo-main-block__subtit lingvo-main-block__subtit_platform">
@@ -117,7 +122,7 @@ const TopSectionSelector = () => {
 
             <div className="lingvo-main-block__platform">
               <div className="lingvo-main-block__platform-photo">
-                <img className="lingvo-main-block__platform-img" src={imageMain} />
+                <img className="lingvo-main-block__platform-img" src={mainImage} />
               </div>
               <div className="lingvo-main-block__platform-list">
                 <div className="lingvo-main-block__platform-list-item">
