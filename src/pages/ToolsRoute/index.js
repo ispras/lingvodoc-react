@@ -99,7 +99,7 @@ function ToolsRoute({ user, actions }) {
                   actions.openModal(AsrModal, {});
                 }}
               >
-                <label className="card-item__label">{getTranslation("Speech recognition (Armenian)")}</label>
+                <label className="card-item__label">{getTranslation("Speech recognition")}</label>
                 <img className="card-item__img" src={imageTranslations} />
               </Link>
             )}
@@ -111,7 +111,7 @@ function ToolsRoute({ user, actions }) {
                   actions.openModal(TtsModal, {});
                 }}
               >
-                <label className="card-item__label">{getTranslation("Speech synthesis (Armenian)")}</label>
+                <label className="card-item__label">{getTranslation("Speech synthesis")}</label>
                 <img className="card-item__img" src={imageTranslations} />
               </Link>
             )}
