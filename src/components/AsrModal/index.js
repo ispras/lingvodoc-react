@@ -1,4 +1,4 @@
-import React, { useContext, useState, useRef, useCallback, useEffect } from "react";
+import React, { useContext, useState, useRef, useEffect } from "react";
 import PropTypes from "prop-types";
 import { Button, Dropdown, Icon, Loader, Message, Modal, Segment, Tab } from "semantic-ui-react";
 
@@ -14,6 +14,14 @@ import "./styles.scss";
 
 const ASR_BASE_URL = window.ASR_SERVICE_URL || "/asr";
 
+// The port is passed as the first path parameter after /asr and is used by
+// nginx to proxy requests to 10.100.194.95:<port>.
+const ASR_LANGUAGES = [
+  { key: "hy", port: 8000, label: "Armenian" },
+  { key: "ka", port: 8001, label: "Georgian" },
+  { key: "sah", port: 8002, label: "Yakut" }
+];
+
 const HEALTH_POLL_MS = 4000;
 
 const ACCEPTED_EXTENSIONS = ["wav", "mp3", "ogg", "flac", "webm"];
@@ -22,6 +30,7 @@ const ACCEPT_ATTR = ACCEPTED_EXTENSIONS.map(e => `.${e}`).join(",");
 const AsrModal = ({ onClose }) => {
   const getTranslation = useContext(TranslationContext);
 
+  const [language, setLanguage] = useState(ASR_LANGUAGES[0].key);
   const [serviceUp, setServiceUp] = useState(null); // null = checking, bool after first response
   const [file, setFile] = useState(null);
   const [recording, setRecording] = useState(false);
@@ -37,22 +46,30 @@ const AsrModal = ({ onClose }) => {
   const chunksRef = useRef([]);
   const timerRef = useRef(null);
 
-  const pollHealth = useCallback(async () => {
-    try {
-      const resp = await fetch(`${ASR_BASE_URL}/health`, { method: "GET" });
-      setServiceUp(resp.ok);
-    } catch (e) {
-      setServiceUp(false);
-    }
-  }, []);
+  const selectedLanguage = ASR_LANGUAGES.find(l => l.key === language) || ASR_LANGUAGES[0];
+  const asrBaseUrl = `${ASR_BASE_URL}/${selectedLanguage.port}`;
 
   useEffect(() => {
-    pollHealth();
-    const t = setInterval(() => {
-      pollHealth();
-    }, HEALTH_POLL_MS);
-    return () => clearInterval(t);
-  }, [pollHealth]);
+    let cancelled = false;
+    const checkHealth = async () => {
+      try {
+        const resp = await fetch(`${asrBaseUrl}/health`, { method: "GET" });
+        if (!cancelled) {
+          setServiceUp(resp.ok);
+        }
+      } catch (e) {
+        if (!cancelled) {
+          setServiceUp(false);
+        }
+      }
+    };
+    checkHealth();
+    const t = setInterval(checkHealth, HEALTH_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, [asrBaseUrl]);
 
   useEffect(() => {
     return () => {
@@ -67,6 +84,13 @@ const AsrModal = ({ onClose }) => {
     setResult(null);
     setErrorMessage(null);
     setSentNotice(null);
+  };
+
+  const onLanguageChange = (e, { value }) => {
+    if (value === language) return;
+    setLanguage(value);
+    setServiceUp(null);
+    resetResult();
   };
 
   const onFilePicked = e => {
@@ -133,7 +157,7 @@ const AsrModal = ({ onClose }) => {
     try {
       const fd = new FormData();
       fd.append("file", file, file.name || "audio.wav");
-      const resp = await fetch(`${ASR_BASE_URL}/transcribe`, { method: "POST", body: fd });
+      const resp = await fetch(`${asrBaseUrl}/transcribe`, { method: "POST", body: fd });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || !data.text) {
         setErrorMessage(data.error || `${getTranslation("Transcription failed")} (HTTP ${resp.status})`);
@@ -184,10 +208,31 @@ const AsrModal = ({ onClose }) => {
     }
   ];
 
+  const languageOptions = ASR_LANGUAGES.map(({ key, label }) => ({
+    key,
+    value: key,
+    text: getTranslation(label)
+  }));
+
   return (
     <Modal open dimmer closeIcon onClose={onClose} className="lingvo-modal2 asr-modal">
-      <Modal.Header>{getTranslation("Speech recognition (Armenian)")}</Modal.Header>
+      <Modal.Header>
+        {`${getTranslation("Speech recognition")} (${getTranslation(selectedLanguage.label)})`}
+      </Modal.Header>
       <Modal.Content>
+        <div className="asr-field-row">
+          <span className="asr-field-label">{getTranslation("Language")}:</span>
+          <Dropdown
+            className="asr-language-select"
+            selection
+            compact
+            options={languageOptions}
+            value={language}
+            disabled={submitting || recording}
+            onChange={onLanguageChange}
+          />
+        </div>
+
         {serviceUp === null && (
           <Segment basic>
             <Loader active inline="centered" />
@@ -198,10 +243,10 @@ const AsrModal = ({ onClose }) => {
           <Message warning>
             <Message.Header>{getTranslation("ASR service is unavailable")}</Message.Header>
             <p>
-              {getTranslation("The Armenian speech recognition service is not responding at")}{" "}
-              <code>{ASR_BASE_URL}</code>.{" "}
+              {getTranslation("The speech recognition service is not responding at")}{" "}
+              <code>{asrBaseUrl}</code>.{" "}
               {getTranslation(
-                "Make sure the model archive is deployed (e.g. to ~/asr-hy-cpu) and gunicorn is running, then reload this dialog"
+                "Make sure the speech recognition service for the selected language is running, then reload this dialog"
               ) + "."}
             </p>
           </Message>

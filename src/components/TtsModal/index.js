@@ -1,4 +1,4 @@
-import React, { useContext, useState, useRef, useCallback, useEffect } from "react";
+import React, { useContext, useState, useRef, useEffect } from "react";
 import PropTypes from "prop-types";
 import { Button, Dropdown, Icon, Loader, Message, Modal, Segment, TextArea } from "semantic-ui-react";
 
@@ -15,12 +15,21 @@ import "./styles.scss";
 
 const TTS_BASE_URL = window.TTS_SERVICE_URL || "/tts";
 
+// The port is passed as the first path parameter after /tts and is used by
+// nginx to proxy requests to 10.100.194.95:<port>.
+const TTS_LANGUAGES = [
+  { key: "hy", port: 9000, label: "Armenian" },
+  { key: "ka", port: 9001, label: "Georgian" },
+  { key: "sah", port: 9002, label: "Yakut" }
+];
+
 const HEALTH_POLL_MS = 4000;
 const MAX_TEXT_LENGTH = 10000;
 
 const TtsModal = ({ onClose }) => {
   const getTranslation = useContext(TranslationContext);
 
+  const [language, setLanguage] = useState(TTS_LANGUAGES[0].key);
   const [serviceUp, setServiceUp] = useState(null); // null = checking, bool after first response
   const [voices, setVoices] = useState([]);
   const [speaker, setSpeaker] = useState(null);
@@ -32,31 +41,45 @@ const TtsModal = ({ onClose }) => {
 
   const audioUrlRef = useRef(null);
 
-  const pollHealth = useCallback(async () => {
-    try {
-      const resp = await fetch(`${TTS_BASE_URL}/health`, { method: "GET" });
-      setServiceUp(resp.ok);
-      if (resp.ok) {
-        const vresp = await fetch(`${TTS_BASE_URL}/voices`, { method: "GET" });
-        if (vresp.ok) {
-          const vdata = await vresp.json().catch(() => ({}));
-          const speakers = Array.isArray(vdata.speakers) ? vdata.speakers : [];
-          setVoices(speakers);
-          setSpeaker(prev => (prev === null && speakers.length > 0 ? speakers[0].id : prev));
-        }
-      }
-    } catch (e) {
-      setServiceUp(false);
-    }
-  }, []);
+  const selectedLanguage = TTS_LANGUAGES.find(l => l.key === language) || TTS_LANGUAGES[0];
+  const ttsBaseUrl = `${TTS_BASE_URL}/${selectedLanguage.port}`;
 
   useEffect(() => {
-    pollHealth();
-    const t = setInterval(() => {
-      pollHealth();
-    }, HEALTH_POLL_MS);
-    return () => clearInterval(t);
-  }, [pollHealth]);
+    let cancelled = false;
+    const checkHealth = async () => {
+      try {
+        const resp = await fetch(`${ttsBaseUrl}/health`, { method: "GET" });
+        if (cancelled) return;
+        setServiceUp(resp.ok);
+        if (resp.ok) {
+          const vresp = await fetch(`${ttsBaseUrl}/voices`, { method: "GET" });
+          if (cancelled) return;
+          if (vresp.ok) {
+            const vdata = await vresp.json().catch(() => ({}));
+            if (cancelled) return;
+            const speakers = Array.isArray(vdata.speakers) ? vdata.speakers : [];
+            setVoices(speakers);
+            setSpeaker(prev => {
+              if (prev !== null && speakers.some(s => s.id === prev)) {
+                return prev;
+              }
+              return speakers.length > 0 ? speakers[0].id : null;
+            });
+          }
+        }
+      } catch (e) {
+        if (!cancelled) {
+          setServiceUp(false);
+        }
+      }
+    };
+    checkHealth();
+    const t = setInterval(checkHealth, HEALTH_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, [ttsBaseUrl]);
 
   useEffect(() => {
     return () => {
@@ -71,12 +94,24 @@ const TtsModal = ({ onClose }) => {
     setAudioUrl(url);
   };
 
+  const onLanguageChange = (e, { value }) => {
+    if (value === language) return;
+    setLanguage(value);
+    setServiceUp(null);
+    setVoices([]);
+    setSpeaker(null);
+    setErrorMessage(null);
+    if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+    audioUrlRef.current = null;
+    setAudioUrl(null);
+  };
+
   const submit = async () => {
     if (!text.trim()) return;
     setSubmitting(true);
     setErrorMessage(null);
     try {
-      const resp = await fetch(`${TTS_BASE_URL}/tts`, {
+      const resp = await fetch(`${ttsBaseUrl}/tts`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: text.trim(), speaker })
@@ -103,10 +138,31 @@ const TtsModal = ({ onClose }) => {
 
   const voiceOptions = voices.map(v => ({ key: v.id, value: v.id, text: v.name }));
 
+  const languageOptions = TTS_LANGUAGES.map(({ key, label }) => ({
+    key,
+    value: key,
+    text: getTranslation(label)
+  }));
+
   return (
     <Modal open dimmer closeIcon onClose={onClose} className="lingvo-modal2 tts-modal">
-      <Modal.Header>{getTranslation("Speech synthesis (Armenian)")}</Modal.Header>
+      <Modal.Header>
+        {`${getTranslation("Speech synthesis")} (${getTranslation(selectedLanguage.label)})`}
+      </Modal.Header>
       <Modal.Content>
+        <div className="tts-field-row">
+          <span className="tts-field-label">{getTranslation("Language")}:</span>
+          <Dropdown
+            className="tts-language-select"
+            selection
+            compact
+            options={languageOptions}
+            value={language}
+            disabled={submitting}
+            onChange={onLanguageChange}
+          />
+        </div>
+
         {serviceUp === null && (
           <Segment basic>
             <Loader active inline="centered" />
@@ -117,9 +173,11 @@ const TtsModal = ({ onClose }) => {
           <Message warning>
             <Message.Header>{getTranslation("TTS service is unavailable")}</Message.Header>
             <p>
-              {getTranslation("The Armenian speech synthesis service is not responding at")}{" "}
-              <code>{TTS_BASE_URL}</code>.{" "}
-              {getTranslation("Make sure the tts-hy container is running and its healthcheck reports ready, then reload this dialog") + "."}
+              {getTranslation("The speech synthesis service is not responding at")}{" "}
+              <code>{ttsBaseUrl}</code>.{" "}
+              {getTranslation(
+                "Make sure the speech synthesis service for the selected language is running, then reload this dialog"
+              ) + "."}
             </p>
           </Message>
         )}
@@ -142,7 +200,7 @@ const TtsModal = ({ onClose }) => {
                 className="tts-text-input"
                 rows={5}
                 maxLength={MAX_TEXT_LENGTH}
-                placeholder={getTranslation("Enter Armenian text to synthesize") + "…"}
+                placeholder={getTranslation("Enter text to synthesize") + "…"}
                 value={text}
                 onChange={e => setText(e.target.value)}
               />

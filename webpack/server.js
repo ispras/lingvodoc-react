@@ -51,23 +51,27 @@ if (process.env.PROD) {
     })
   );
 
-  app.use(
-    "/tts",
-    createProxyMiddleware({
-      target: process.env.TTS_SERVICE_URL || "http://10.100.194.95:9000",
-      pathRewrite: { "^/tts": "" },
-      changeOrigin: true
-    })
-  );
+  for (const ttsPort of [9000, 9001, 9002]) {
+    app.use(
+      `/tts/${ttsPort}`,
+      createProxyMiddleware({
+        target: process.env.TTS_SERVICE_URL || `http://10.100.194.95:${ttsPort}`,
+        pathRewrite: { [`^/tts/${ttsPort}`]: "" },
+        changeOrigin: true
+      })
+    );
+  }
 
-  app.use(
-    "/asr",
-    createProxyMiddleware({
-      target: process.env.ASR_SERVICE_URL || "http://10.100.194.95:8000",
-      pathRewrite: { "^/asr": "" },
-      changeOrigin: true
-    })
-  );
+  for (const asrPort of [8000, 8001, 8002]) {
+    app.use(
+      `/asr/${asrPort}`,
+      createProxyMiddleware({
+        target: process.env.ASR_SERVICE_URL || `http://10.100.194.95:${asrPort}`,
+        pathRewrite: { [`^/asr/${asrPort}`]: "" },
+        changeOrigin: true
+      })
+    );
+  }
 }
 
 const devMiddleWare = require("webpack-dev-middleware")(compiler, devServerConf);
