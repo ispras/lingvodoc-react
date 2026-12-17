@@ -501,6 +501,43 @@ const UserStorageModal = ({ close }) => {
           />
         </div>
 
+        {uploadFiles.length === 0 && (
+          <div style={{ marginBottom: "1em" }}>{getTranslation("No file selected")}</div>
+        )}
+        {uploadFiles.length > 0 && (
+          <div style={{ marginBottom: "1em" }}>
+            {visibleUploadFiles.map((file, index) => (
+              <div key={`${getUploadPath(file)}-${index}`}>{getUploadPath(file)}</div>
+            ))}
+            <div
+              style={{
+                marginTop: "0.5em",
+                display: "inline-flex",
+                flexDirection: "column",
+                alignItems: "stretch"
+              }}
+            >
+              {uploadFiles.length > MAX_VISIBLE_UPLOAD_FILES && (
+                <Button
+                  type="button"
+                  basic
+                  content={showAllUploadFiles ? getTranslation("See less...") : getTranslation("See more...")}
+                  onClick={() => setShowAllUploadFiles(prev => !prev)}
+                  style={{ width: "150px", marginBottom: "0.5em" }}
+                />
+              )}
+              <Button
+                color="green"
+                content={getTranslation("Upload")}
+                disabled={uploading || deleting}
+                loading={uploading}
+                onClick={onUpload}
+                style={{ width: "150px" }}
+              />
+            </div>
+          </div>
+        )}
+
         <div style={{ marginBottom: "1em", display: "flex", alignItems: "center", justifyContent: "flex-end" }}>
           <Button
             basic
@@ -531,44 +568,9 @@ const UserStorageModal = ({ close }) => {
           />
         </div>
 
-        {uploadFiles.length === 0 && (
-          <div style={{ marginBottom: "1em" }}>{getTranslation("No file selected")}</div>
-        )}
-        {uploadFiles.length > 0 && (
-          <div style={{ marginBottom: "1em" }}>
-            {visibleUploadFiles.map((file, index) => (
-              <div key={`${getUploadPath(file)}-${index}`}>{getUploadPath(file)}</div>
-            ))}
-            {uploadFiles.length > MAX_VISIBLE_UPLOAD_FILES && (
-              <Button
-                type="button"
-                basic
-                size="mini"
-                content={showAllUploadFiles ? getTranslation("See less...") : getTranslation("See more...")}
-                onClick={() => setShowAllUploadFiles(prev => !prev)}
-                style={{ marginTop: "0.25em" }}
-              />
-            )}
-            <div style={{ marginTop: "0.5em" }}>
-              <Button
-                color="green"
-                content={getTranslation("Upload")}
-                disabled={uploading || deleting}
-                loading={uploading}
-                onClick={onUpload}
-              />
-            </div>
-          </div>
-        )}
-
         {loading && <Loader active inline centered content={getTranslation("Loading")} />}
         {error && (
           <Message negative>{`${getTranslation("General error, please contact administrators")}.`}</Message>
-        )}
-        {!loading && !error && (
-          <div style={{ textAlign: "right", fontStyle: "italic", marginBottom: "0.5em" }}>
-            {`${getTranslation("Files")}: ${fileCount}, ${getTranslation("Folders")}: ${folderCount}`}
-          </div>
         )}
         {!loading && !error && files.length === 0 && <Message info>{getTranslation("No files")}</Message>}
         {!loading && !error && files.length > 0 && (
@@ -652,6 +654,11 @@ const UserStorageModal = ({ close }) => {
               ))}
             </Table.Body>
           </Table>
+        )}
+        {!loading && !error && files.length > 0 && (
+          <div style={{ textAlign: "right", fontStyle: "italic", marginTop: "0.5em" }}>
+            {`${getTranslation("Files")}: ${fileCount}, ${getTranslation("Folders")}: ${folderCount}`}
+          </div>
         )}
       </Modal.Content>
     </Modal>
