@@ -1,6 +1,6 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
-import { Button, Checkbox, Input, Label, Loader, Message, Modal, Segment, Table } from "semantic-ui-react";
+import { Button, Checkbox, Dropdown, Input, Label, Loader, Message, Modal, Segment, Table } from "semantic-ui-react";
 import { useMutation, useQuery } from "@apollo/client";
 import PropTypes from "prop-types";
 
@@ -139,6 +139,9 @@ const UserStorageModal = ({ close }) => {
     () => (data?.user_storage || []).filter(file => file.name.split("/").pop() !== ".empty"),
     [data]
   );
+
+  const fileCount = useMemo(() => files.filter(entry => !entry.is_dir).length, [files]);
+  const folderCount = useMemo(() => files.filter(entry => entry.is_dir).length, [files]);
 
   const visibleUploadFiles = showAllUploadFiles
     ? uploadFiles
@@ -452,10 +455,27 @@ const UserStorageModal = ({ close }) => {
         )}
 
         <div style={{ marginBottom: "1em" }}>
-          <Button
-            content={`${getTranslation("Browse")}...`}
-            onClick={() => fileInputRef.current?.click()}
+          <Dropdown
             disabled={uploading || deleting}
+            icon={{ name: "dropdown", style: { color: "#767676" } }}
+            trigger={
+              <Button
+                content={`${getTranslation("Browse")}...`}
+                disabled={uploading || deleting}
+                style={{ backgroundColor: "#e0e1e2", color: "#767676" }}
+              />
+            }
+            options={[
+              { key: "files", text: getTranslation("Browse files"), value: "files" },
+              { key: "folder", text: getTranslation("Browse folder"), value: "folder" }
+            ]}
+            onChange={(_event, dropdownData) => {
+              if (dropdownData.value === "files") {
+                fileInputRef.current?.click();
+              } else if (dropdownData.value === "folder") {
+                folderInputRef.current?.click();
+              }
+            }}
             style={{ marginRight: "0.5em" }}
           />
           <input
@@ -468,12 +488,6 @@ const UserStorageModal = ({ close }) => {
               setShowAllUploadFiles(false);
             }}
           />
-          <Button
-            content={`${getTranslation("Browse folder")}...`}
-            onClick={() => folderInputRef.current?.click()}
-            disabled={uploading || deleting}
-            style={{ marginRight: "0.5em" }}
-          />
           <input
             ref={folderInputRef}
             type="file"
@@ -485,14 +499,9 @@ const UserStorageModal = ({ close }) => {
               setShowAllUploadFiles(false);
             }}
           />
-          <Button
-            color="green"
-            content={getTranslation("Upload")}
-            disabled={uploadFiles.length === 0 || uploading || deleting}
-            loading={uploading}
-            onClick={onUpload}
-            style={{ marginRight: "1em" }}
-          />
+        </div>
+
+        <div style={{ marginBottom: "1em", display: "flex", alignItems: "center", justifyContent: "flex-end" }}>
           <Button
             basic
             icon="download"
@@ -540,12 +549,26 @@ const UserStorageModal = ({ close }) => {
                 style={{ marginTop: "0.25em" }}
               />
             )}
+            <div style={{ marginTop: "0.5em" }}>
+              <Button
+                color="green"
+                content={getTranslation("Upload")}
+                disabled={uploading || deleting}
+                loading={uploading}
+                onClick={onUpload}
+              />
+            </div>
           </div>
         )}
 
         {loading && <Loader active inline centered content={getTranslation("Loading")} />}
         {error && (
           <Message negative>{`${getTranslation("General error, please contact administrators")}.`}</Message>
+        )}
+        {!loading && !error && (
+          <div style={{ textAlign: "right", fontStyle: "italic", marginBottom: "0.5em" }}>
+            {`${getTranslation("Files")}: ${fileCount}, ${getTranslation("Folders")}: ${folderCount}`}
+          </div>
         )}
         {!loading && !error && files.length === 0 && <Message info>{getTranslation("No files")}</Message>}
         {!loading && !error && files.length > 0 && (
