@@ -577,32 +577,53 @@ const UserStorageModal = ({ close }) => {
                     />
                   </Table.Cell>
                   <Table.Cell>
-                    <span style={{ paddingLeft: `${depth * 1.5}em` }} title={entry.name}>
-                      {getBaseName(entry.name)}
+                    <span
+                      style={{
+                        paddingLeft: `${depth * 1.5}em`,
+                        display: "inline-flex",
+                        alignItems: "center"
+                      }}
+                    >
+                      {entry.is_dir && (
+                        <Button
+                          type="button"
+                          basic
+                          size="mini"
+                          icon={expandedFolders.includes(entry.name) ? "folder open" : "folder"}
+                          onClick={() => toggleExpanded(entry.name)}
+                          title={getTranslation(
+                            expandedFolders.includes(entry.name) ? "Collapse" : "Expand"
+                          )}
+                          aria-label={getTranslation(
+                            expandedFolders.includes(entry.name) ? "Collapse" : "Expand"
+                          )}
+                          style={{ marginRight: "0.5em" }}
+                        />
+                      )}
+                      <span
+                        style={{
+                          fontWeight: entry.is_dir ? "bold" : undefined,
+                          fontStyle: !entry.is_dir && depth > 0 ? "italic" : undefined,
+                          color: entry.is_dir ? "blue" : !entry.is_dir && depth > 0 ? "green" : undefined
+                        }}
+                        title={entry.name}
+                      >
+                        {getBaseName(entry.name)}
+                      </span>
                     </span>
                   </Table.Cell>
                   <Table.Cell>{formatSize(entry.size)}</Table.Cell>
                   <Table.Cell>{formatDate(entry.last_modified)}</Table.Cell>
                   <Table.Cell>
-                    {entry.is_dir ? (
-                      <Button
-                        basic
-                        size="small"
-                        icon="folder"
-                        content={getTranslation("Expand")}
-                        onClick={() => toggleExpanded(entry.name)}
-                      />
-                    ) : (
-                      <Button
-                        basic
-                        size="small"
-                        icon="download"
-                        content={getTranslation("Download")}
-                        loading={downloadingNames.includes(entry.name)}
-                        disabled={downloadingNames.length > 0 && !downloadingNames.includes(entry.name)}
-                        onClick={() => onDownload(entry.name, false)}
-                      />
-                    )}
+                    <Button
+                      basic
+                      size="small"
+                      icon="download"
+                      content={getTranslation("Download")}
+                      loading={downloadingNames.includes(entry.name)}
+                      disabled={downloadingNames.length > 0 && !downloadingNames.includes(entry.name)}
+                      onClick={() => onDownload(entry.name, Boolean(entry.is_dir))}
+                    />
                   </Table.Cell>
                 </Table.Row>
               ))}

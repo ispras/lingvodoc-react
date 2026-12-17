@@ -215,6 +215,7 @@ export const stringsToTranslate = [
   "Cognate suggestions (disabled, perspective is not published)",
   "Cognate suggestions are available only for perspectives in the “Published” or “Limited access” state",
   "Cognates summary",
+  "Collapse",
   "Columns Mapping",
   "Combine with adjacent interval characters",
   "comitative",
