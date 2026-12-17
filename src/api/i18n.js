@@ -948,6 +948,8 @@ export const stringsToTranslate = [
   "Search options",
   "Search string",
   "second person",
+  "See less...",
+  "See more...",
   "Select",
   "Select a dictionary for analysis",
   "Select a license",

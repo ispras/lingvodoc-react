@@ -124,7 +124,10 @@ const UserStorageModal = ({ close }) => {
   const [uploadStorageFiles] = useMutation(uploadUserStorageFilesMutation);
   const [deleteStorageFiles] = useMutation(deleteUserStorageFilesMutation);
 
-  const files = useMemo(() => data?.user_storage || [], [data]);
+  const files = useMemo(
+    () => (data?.user_storage || []).filter(file => file.name.split("/").pop() !== ".empty"),
+    [data]
+  );
   const visibleUploadFiles = showAllUploadFiles
     ? uploadFiles
     : uploadFiles.slice(0, MAX_VISIBLE_UPLOAD_FILES);
@@ -313,9 +316,16 @@ const UserStorageModal = ({ close }) => {
             </p>
             <Input
               fluid
+              autoFocus
               value={confirmationText}
               placeholder={expectedConfirmation}
               onChange={event => setConfirmationText(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === "Enter" && confirmationText === expectedConfirmation && !deleting) {
+                  event.preventDefault();
+                  confirmDelete();
+                }
+              }}
               style={{ marginBottom: "0.75em" }}
               disabled={deleting}
             />
@@ -397,9 +407,8 @@ const UserStorageModal = ({ close }) => {
                 type="button"
                 basic
                 size="mini"
-                icon={showAllUploadFiles ? "caret up" : "caret down"}
+                content={showAllUploadFiles ? getTranslation("See less...") : getTranslation("See more...")}
                 onClick={() => setShowAllUploadFiles(prev => !prev)}
-                title={showAllUploadFiles ? getTranslation("Hide") : getTranslation("Show All")}
                 style={{ marginTop: "0.25em" }}
               />
             )}
