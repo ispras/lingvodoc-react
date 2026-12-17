@@ -307,13 +307,14 @@ export const queryUserStorage = gql`
       size
       last_modified
       etag
+      is_dir
     }
   }
 `;
 
 export const uploadUserStorageFilesMutation = gql`
-  mutation uploadUserStorageFiles($files: [Upload]) {
-    upload_user_storage_files(files: $files) {
+  mutation uploadUserStorageFiles($files: [Upload], $paths: [String]) {
+    upload_user_storage_files(files: $files, paths: $paths) {
       triumph
       message
       uploaded_names
@@ -322,8 +323,8 @@ export const uploadUserStorageFilesMutation = gql`
 `;
 
 export const deleteUserStorageFilesMutation = gql`
-  mutation deleteUserStorageFiles($names: [String]!) {
-    delete_user_storage_files(names: $names) {
+  mutation deleteUserStorageFiles($names: [String]!, $directories: [String]) {
+    delete_user_storage_files(names: $names, directories: $directories) {
       triumph
       message
     }

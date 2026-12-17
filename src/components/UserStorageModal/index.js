@@ -102,6 +102,15 @@ const createDateTimeFormatter = selectedLocale => {
 const getGraphQLErrorMessage = error =>
   error?.graphQLErrors?.[0]?.message || error?.message || undefined;
 
+const entryKey = entry => `${entry.is_dir ? "dir" : "file"}:${entry.name}`;
+
+const getBaseName = name => name.split("/").pop() || name;
+
+const getUploadPath = file => {
+  const relativePath = file.webkitRelativePath;
+  return relativePath && relativePath.length > 0 ? relativePath : file.name;
+};
+
 const UserStorageModal = ({ close }) => {
   const getTranslation = useContext(TranslationContext);
   const selectedLocale = useSelector(state => state.locale.selected);
@@ -109,8 +118,10 @@ const UserStorageModal = ({ close }) => {
   const formatDate = useMemo(() => createDateTimeFormatter(selectedLocale), [selectedLocale]);
 
   const fileInputRef = useRef(null);
+  const folderInputRef = useRef(null);
 
-  const [selectedNames, setSelectedNames] = useState([]);
+  const [selectedKeys, setSelectedKeys] = useState([]);
+  const [expandedFolders, setExpandedFolders] = useState([]);
   const [uploadFiles, setUploadFiles] = useState([]);
   const [showAllUploadFiles, setShowAllUploadFiles] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -128,23 +139,105 @@ const UserStorageModal = ({ close }) => {
     () => (data?.user_storage || []).filter(file => file.name.split("/").pop() !== ".empty"),
     [data]
   );
+
   const visibleUploadFiles = showAllUploadFiles
     ? uploadFiles
     : uploadFiles.slice(0, MAX_VISIBLE_UPLOAD_FILES);
 
   useEffect(() => {
-    setSelectedNames(prev => prev.filter(name => files.some(file => file.name === name)));
+    const keys = new Set(files.map(entryKey));
+    setSelectedKeys(prev => prev.filter(key => keys.has(key)));
+    setExpandedFolders(prev => prev.filter(name => files.some(entry => entry.is_dir && entry.name === name)));
   }, [files]);
 
-  const toggleSelected = useCallback(name => {
-    setSelectedNames(prev => (prev.includes(name) ? prev.filter(item => item !== name) : [...prev, name]));
+  const entryTree = useMemo(() => {
+    const children = new Map();
+
+    files.forEach(entry => {
+      const parts = entry.name.split("/");
+      const parent = parts.length > 1 ? parts.slice(0, -1).join("/") : null;
+
+      if (!children.has(parent)) {
+        children.set(parent, []);
+      }
+
+      children.get(parent).push(entry);
+    });
+
+    children.forEach(list => {
+      list.sort((first, second) => {
+        if (Boolean(first.is_dir) !== Boolean(second.is_dir)) {
+          return first.is_dir ? -1 : 1;
+        }
+        return first.name.localeCompare(second.name);
+      });
+    });
+
+    return children;
+  }, [files]);
+
+  const visibleEntries = useMemo(() => {
+    const result = [];
+
+    const walk = (parent, depth) => {
+      const children = entryTree.get(parent) || [];
+
+      children.forEach(entry => {
+        result.push({ entry, depth });
+
+        if (entry.is_dir && expandedFolders.includes(entry.name)) {
+          walk(entry.name, depth + 1);
+        }
+      });
+    };
+
+    walk(null, 0);
+
+    return result;
+  }, [entryTree, expandedFolders]);
+
+  const selectedEntries = useMemo(
+    () => files.filter(entry => selectedKeys.includes(entryKey(entry))),
+    [files, selectedKeys]
+  );
+
+  const toggleSelected = useCallback(key => {
+    setSelectedKeys(prev => (prev.includes(key) ? prev.filter(item => item !== key) : [...prev, key]));
   }, []);
 
-  const allSelected = files.length > 0 && files.every(file => selectedNames.includes(file.name));
+  const toggleExpanded = useCallback(folderName => {
+    setExpandedFolders(prev =>
+      prev.includes(folderName) ? prev.filter(name => name !== folderName) : [...prev, folderName]
+    );
+  }, []);
+
+  const allSelected = files.length > 0 && files.every(entry => selectedKeys.includes(entryKey(entry)));
 
   const toggleAll = useCallback(() => {
-    setSelectedNames(allSelected ? [] : files.map(file => file.name));
+    setSelectedKeys(allSelected ? [] : files.map(entryKey));
   }, [allSelected, files]);
+
+  const countFilesForEntries = useCallback(
+    entries => {
+      const fileNames = new Set();
+
+      entries.forEach(entry => {
+        if (entry.is_dir) {
+          const prefix = `${entry.name}/`;
+          files.forEach(file => {
+            if (!file.is_dir && file.name.startsWith(prefix)) {
+              fileNames.add(file.name);
+            }
+          });
+        } else {
+          fileNames.add(entry.name);
+        }
+      });
+
+      return fileNames.size;
+    },
+    [files]
+  );
 
   const onUpload = useCallback(async () => {
     if (uploadFiles.length === 0) {
@@ -155,7 +248,12 @@ const UserStorageModal = ({ close }) => {
     setUploading(true);
 
     try {
-      const result = await uploadStorageFiles({ variables: { files: uploadFiles } });
+      const result = await uploadStorageFiles({
+        variables: {
+          files: uploadFiles,
+          paths: uploadFiles.map(getUploadPath)
+        }
+      });
       const payload = result.data?.upload_user_storage_files;
 
       if (!payload?.triumph) {
@@ -171,6 +269,10 @@ const UserStorageModal = ({ close }) => {
         fileInputRef.current.value = "";
       }
 
+      if (folderInputRef.current) {
+        folderInputRef.current.value = "";
+      }
+
       await refetch();
     } catch (e) {
       const message = getGraphQLErrorMessage(e) || getTranslation("Upload failed");
@@ -181,7 +283,7 @@ const UserStorageModal = ({ close }) => {
   }, [getTranslation, refetch, uploadFiles, uploadStorageFiles]);
 
   const downloadOne = useCallback(
-    async name => {
+    async (name, isDir = false) => {
       setDownloadingNames(prev => (prev.includes(name) ? prev : [...prev, name]));
 
       try {
@@ -208,9 +310,10 @@ const UserStorageModal = ({ close }) => {
         const blob = await response.blob();
         const objectUrl = URL.createObjectURL(blob);
         const link = document.createElement("a");
+        const baseName = getBaseName(name);
 
         link.href = objectUrl;
-        link.download = name.split("/").pop() || name;
+        link.download = isDir ? `${baseName}.zip` : baseName;
         document.body.appendChild(link);
         link.click();
         link.remove();
@@ -229,9 +332,9 @@ const UserStorageModal = ({ close }) => {
   );
 
   const onDownload = useCallback(
-    async name => {
+    async (name, isDir = false) => {
       setErrorMessage(null);
-      await downloadOne(name);
+      await downloadOne(name, isDir);
     },
     [downloadOne]
   );
@@ -239,22 +342,25 @@ const UserStorageModal = ({ close }) => {
   const onDownloadSelected = useCallback(async () => {
     setErrorMessage(null);
 
-    const names = selectedNames.filter(name => files.some(file => file.name === name));
-
-    for (const name of names) {
-      await downloadOne(name);
+    for (const entry of selectedEntries) {
+      await downloadOne(entry.name, Boolean(entry.is_dir));
     }
-  }, [downloadOne, files, selectedNames]);
+  }, [downloadOne, selectedEntries]);
 
   const startDelete = useCallback(() => {
-    if (selectedNames.length === 0) {
+    if (selectedEntries.length === 0) {
       return;
     }
 
     setErrorMessage(null);
     setConfirmationText("");
-    setDeleteTargets([...selectedNames]);
-  }, [selectedNames]);
+    setDeleteTargets({
+      files: selectedEntries.filter(entry => !entry.is_dir).map(entry => entry.name),
+      directories: selectedEntries.filter(entry => entry.is_dir).map(entry => entry.name),
+      fileCount: countFilesForEntries(selectedEntries),
+      entryKeys: selectedEntries.map(entryKey)
+    });
+  }, [countFilesForEntries, selectedEntries]);
 
   const cancelDelete = useCallback(() => {
     setDeleteTargets(null);
@@ -262,7 +368,7 @@ const UserStorageModal = ({ close }) => {
   }, []);
 
   const expectedConfirmation = deleteTargets
-    ? `I agree to delete ${deleteTargets.length} ${deleteTargets.length === 1 ? "file" : "files"}`
+    ? `I agree to delete ${deleteTargets.fileCount} ${deleteTargets.fileCount === 1 ? "file" : "files"}`
     : "";
 
   const confirmDelete = useCallback(async () => {
@@ -274,7 +380,12 @@ const UserStorageModal = ({ close }) => {
     setDeleting(true);
 
     try {
-      const result = await deleteStorageFiles({ variables: { names: deleteTargets } });
+      const result = await deleteStorageFiles({
+        variables: {
+          names: deleteTargets.files,
+          directories: deleteTargets.directories
+        }
+      });
       const payload = result.data?.delete_user_storage_files;
 
       if (!payload?.triumph) {
@@ -283,8 +394,8 @@ const UserStorageModal = ({ close }) => {
 
       window.logger.suc(payload.message || getTranslation("Remove successful"));
 
-      const deletedSet = new Set(deleteTargets);
-      setSelectedNames(prev => prev.filter(name => !deletedSet.has(name)));
+      const deletedSet = new Set(deleteTargets.entryKeys);
+      setSelectedKeys(prev => prev.filter(key => !deletedSet.has(key)));
       setDeleteTargets(null);
       setConfirmationText("");
 
@@ -358,6 +469,23 @@ const UserStorageModal = ({ close }) => {
             }}
           />
           <Button
+            content={`${getTranslation("Browse folder")}...`}
+            onClick={() => folderInputRef.current?.click()}
+            disabled={uploading || deleting}
+            style={{ marginRight: "0.5em" }}
+          />
+          <input
+            ref={folderInputRef}
+            type="file"
+            multiple
+            webkitdirectory=""
+            style={{ display: "none" }}
+            onChange={event => {
+              setUploadFiles(Array.from(event.target.files || []));
+              setShowAllUploadFiles(false);
+            }}
+          />
+          <Button
             color="green"
             content={getTranslation("Upload")}
             disabled={uploadFiles.length === 0 || uploading || deleting}
@@ -368,9 +496,9 @@ const UserStorageModal = ({ close }) => {
           <Button
             basic
             icon="download"
-            content={`${getTranslation("Download selected")} (${selectedNames.length})`}
+            content={`${getTranslation("Download selected")} (${selectedEntries.length})`}
             disabled={
-              selectedNames.length === 0 ||
+              selectedEntries.length === 0 ||
               uploading ||
               deleting ||
               downloadingNames.length > 0 ||
@@ -382,9 +510,9 @@ const UserStorageModal = ({ close }) => {
           <Button
             negative
             icon="trash"
-            content={`${getTranslation("Delete selected")} (${selectedNames.length})`}
+            content={`${getTranslation("Delete selected")} (${selectedEntries.length})`}
             disabled={
-              selectedNames.length === 0 ||
+              selectedEntries.length === 0 ||
               uploading ||
               deleting ||
               downloadingNames.length > 0 ||
@@ -400,7 +528,7 @@ const UserStorageModal = ({ close }) => {
         {uploadFiles.length > 0 && (
           <div style={{ marginBottom: "1em" }}>
             {visibleUploadFiles.map((file, index) => (
-              <div key={`${file.name}-${index}`}>{file.name}</div>
+              <div key={`${getUploadPath(file)}-${index}`}>{getUploadPath(file)}</div>
             ))}
             {uploadFiles.length > MAX_VISIBLE_UPLOAD_FILES && (
               <Button
@@ -427,7 +555,7 @@ const UserStorageModal = ({ close }) => {
                 <Table.HeaderCell collapsing>
                   <Checkbox
                     checked={allSelected}
-                    indeterminate={selectedNames.length > 0 && !allSelected}
+                    indeterminate={selectedKeys.length > 0 && !allSelected}
                     onChange={toggleAll}
                     disabled={deleteTargets !== null || deleting}
                   />
@@ -439,28 +567,42 @@ const UserStorageModal = ({ close }) => {
               </Table.Row>
             </Table.Header>
             <Table.Body>
-              {files.map(file => (
-                <Table.Row key={file.name}>
+              {visibleEntries.map(({ entry, depth }) => (
+                <Table.Row key={entryKey(entry)}>
                   <Table.Cell collapsing>
                     <Checkbox
-                      checked={selectedNames.includes(file.name)}
-                      onChange={() => toggleSelected(file.name)}
+                      checked={selectedKeys.includes(entryKey(entry))}
+                      onChange={() => toggleSelected(entryKey(entry))}
                       disabled={deleteTargets !== null || deleting}
                     />
                   </Table.Cell>
-                  <Table.Cell>{file.name}</Table.Cell>
-                  <Table.Cell>{formatSize(file.size)}</Table.Cell>
-                  <Table.Cell>{formatDate(file.last_modified)}</Table.Cell>
                   <Table.Cell>
-                    <Button
-                      basic
-                      size="small"
-                      icon="download"
-                      content={getTranslation("Download")}
-                      loading={downloadingNames.includes(file.name)}
-                      disabled={downloadingNames.length > 0 && !downloadingNames.includes(file.name)}
-                      onClick={() => onDownload(file.name)}
-                    />
+                    <span style={{ paddingLeft: `${depth * 1.5}em` }} title={entry.name}>
+                      {getBaseName(entry.name)}
+                    </span>
+                  </Table.Cell>
+                  <Table.Cell>{formatSize(entry.size)}</Table.Cell>
+                  <Table.Cell>{formatDate(entry.last_modified)}</Table.Cell>
+                  <Table.Cell>
+                    {entry.is_dir ? (
+                      <Button
+                        basic
+                        size="small"
+                        icon="folder"
+                        content={getTranslation("Expand")}
+                        onClick={() => toggleExpanded(entry.name)}
+                      />
+                    ) : (
+                      <Button
+                        basic
+                        size="small"
+                        icon="download"
+                        content={getTranslation("Download")}
+                        loading={downloadingNames.includes(entry.name)}
+                        disabled={downloadingNames.length > 0 && !downloadingNames.includes(entry.name)}
+                        onClick={() => onDownload(entry.name, false)}
+                      />
+                    )}
                   </Table.Cell>
                 </Table.Row>
               ))}
