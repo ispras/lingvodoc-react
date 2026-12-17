@@ -293,3 +293,20 @@ export const queryIsProxy = gql`
     is_proxy
   }
 `;
+
+export const queryHasUserStorage = gql`
+  query hasUserStorage {
+    has_user_storage
+  }
+`;
+
+export const queryUserStorage = gql`
+  query userStorage {
+    user_storage {
+      name
+      size
+      last_modified
+      etag
+    }
+  }
+`;
