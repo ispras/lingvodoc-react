@@ -13,6 +13,11 @@ import {
 import config from "config";
 import TranslationContext from "Layout/TranslationContext";
 
+import tableBackground from "../../images/book_stacks_gray.svg";
+
+const BOOK_STACKS_TILE_ASPECT = 600 / 220;
+const CONTENT_COLUMN_CELL_STYLE = { paddingLeft: "1.25em", paddingRight: "1.25em" };
+
 const formatSize = size => {
   if (size === null || size === undefined) {
     return "";
@@ -124,6 +129,9 @@ const UserStorageModal = ({ close }) => {
 
   const fileInputRef = useRef(null);
   const folderInputRef = useRef(null);
+  const stacksAreaRef = useRef(null);
+
+  const [stackTiles, setStackTiles] = useState({ count: 0, itemHeight: 0 });
 
   const [selectedKeys, setSelectedKeys] = useState([]);
   const [expandedFolders, setExpandedFolders] = useState([]);
@@ -157,6 +165,43 @@ const UserStorageModal = ({ close }) => {
     setSelectedKeys(prev => prev.filter(key => keys.has(key)));
     setExpandedFolders(prev => prev.filter(name => files.some(entry => entry.is_dir && entry.name === name)));
   }, [files]);
+
+  useEffect(() => {
+    const area = stacksAreaRef.current;
+
+    if (!area) {
+      return undefined;
+    }
+
+    const updateStackTiles = () => {
+      const { width, height } = area.getBoundingClientRect();
+
+      if (width <= 0 || height <= 0) {
+        setStackTiles({ count: 0, itemHeight: 0 });
+        return;
+      }
+
+      const naturalTileWidth = height * BOOK_STACKS_TILE_ASPECT;
+      const count = Math.floor(width / naturalTileWidth);
+
+      if (count >= 1) {
+        setStackTiles({ count, itemHeight: height });
+      } else {
+        setStackTiles({ count: 1, itemHeight: Math.min(height, width / BOOK_STACKS_TILE_ASPECT) });
+      }
+    };
+
+    updateStackTiles();
+
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(updateStackTiles);
+      observer.observe(area);
+      return () => observer.disconnect();
+    }
+
+    window.addEventListener("resize", updateStackTiles);
+    return () => window.removeEventListener("resize", updateStackTiles);
+  }, []);
 
   const entryTree = useMemo(() => {
     const children = new Map();
@@ -447,14 +492,6 @@ const UserStorageModal = ({ close }) => {
     [getTranslation]
   );
 
-  const onDownload = useCallback(
-    async (name, isDir = false) => {
-      setErrorMessage(null);
-      await downloadOne(name, isDir);
-    },
-    [downloadOne]
-  );
-
   const onDownloadSelected = useCallback(async () => {
     setErrorMessage(null);
 
@@ -585,7 +622,7 @@ const UserStorageModal = ({ close }) => {
           style={{
             marginBottom: "1em",
             display: "flex",
-            alignItems: "flex-end",
+            alignItems: uploadFiles.length === 0 ? "stretch" : "flex-start",
             justifyContent: "space-between"
           }}
         >
@@ -685,7 +722,46 @@ const UserStorageModal = ({ close }) => {
               />
             </div>
           </div>
-          <div style={{ display: "flex", alignItems: "center", flexShrink: 0, marginBottom: "0.75em" }}>
+          <div
+            ref={stacksAreaRef}
+            aria-hidden="true"
+            style={{
+              flex: "1 1 auto",
+              alignSelf: "stretch",
+              minWidth: 0,
+              margin: "0 0.75em",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-around",
+              overflow: "hidden"
+            }}
+          >
+            {stackTiles.count > 0 &&
+              Array.from({ length: stackTiles.count }).map((_, index) => (
+                <img
+                  key={index}
+                  src={tableBackground}
+                  alt=""
+                  draggable={false}
+                  style={{
+                    flex: "0 0 auto",
+                    width: `${stackTiles.itemHeight * BOOK_STACKS_TILE_ASPECT}px`,
+                    height: `${stackTiles.itemHeight}px`,
+                    display: "block",
+                    userSelect: "none"
+                  }}
+                />
+              ))}
+          </div>
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+              flexShrink: 0,
+              marginLeft: "0.5em"
+            }}
+          >
             <Button
               negative
               icon="trash"
@@ -698,6 +774,21 @@ const UserStorageModal = ({ close }) => {
                 deleteTargets !== null
               }
               onClick={startDelete}
+              style={{ marginBottom: "0.5em", whiteSpace: "nowrap" }}
+            />
+            <Button
+              basic
+              icon="download"
+              content={`${getTranslation("Download selected")} (${selectedEntries.length})`}
+              disabled={
+                selectedEntries.length === 0 ||
+                uploading ||
+                deleting ||
+                downloadingNames.length > 0 ||
+                deleteTargets !== null
+              }
+              onClick={onDownloadSelected}
+              style={{ whiteSpace: "nowrap" }}
             />
           </div>
         </div>
@@ -711,7 +802,7 @@ const UserStorageModal = ({ close }) => {
           <Table celled compact>
             <Table.Header>
               <Table.Row>
-                <Table.HeaderCell collapsing>
+                <Table.HeaderCell collapsing style={CONTENT_COLUMN_CELL_STYLE}>
                   <Checkbox
                     checked={allSelected}
                     indeterminate={selectedKeys.length > 0 && !allSelected}
@@ -720,29 +811,18 @@ const UserStorageModal = ({ close }) => {
                   />
                 </Table.HeaderCell>
                 <Table.HeaderCell>{getTranslation("Name")}</Table.HeaderCell>
-                <Table.HeaderCell>{getTranslation("Size")}</Table.HeaderCell>
-                <Table.HeaderCell>{getTranslation("Last modified at")}</Table.HeaderCell>
-                <Table.HeaderCell>
-                  <Button
-                    basic
-                    icon="download"
-                    content={`${getTranslation("Download selected")} (${selectedEntries.length})`}
-                    disabled={
-                      selectedEntries.length === 0 ||
-                      uploading ||
-                      deleting ||
-                      downloadingNames.length > 0 ||
-                      deleteTargets !== null
-                    }
-                    onClick={onDownloadSelected}
-                  />
+                <Table.HeaderCell collapsing style={CONTENT_COLUMN_CELL_STYLE}>
+                  {getTranslation("Size")}
+                </Table.HeaderCell>
+                <Table.HeaderCell collapsing style={CONTENT_COLUMN_CELL_STYLE}>
+                  {getTranslation("Last modified at")}
                 </Table.HeaderCell>
               </Table.Row>
             </Table.Header>
             <Table.Body>
               {visibleEntries.map(({ entry, depth }) => (
                 <Table.Row key={entryKey(entry)}>
-                  <Table.Cell collapsing>
+                  <Table.Cell collapsing style={CONTENT_COLUMN_CELL_STYLE}>
                     <Checkbox
                       checked={isEntryChecked(entry)}
                       indeterminate={isEntryIndeterminate(entry)}
@@ -786,18 +866,11 @@ const UserStorageModal = ({ close }) => {
                       </span>
                     </span>
                   </Table.Cell>
-                  <Table.Cell>{formatSize(entry.size)}</Table.Cell>
-                  <Table.Cell>{formatDate(entry.last_modified)}</Table.Cell>
-                  <Table.Cell>
-                    <Button
-                      basic
-                      size="small"
-                      icon="download"
-                      content={getTranslation("Download")}
-                      loading={downloadingNames.includes(entry.name)}
-                      disabled={downloadingNames.length > 0 && !downloadingNames.includes(entry.name)}
-                      onClick={() => onDownload(entry.name, Boolean(entry.is_dir))}
-                    />
+                  <Table.Cell collapsing style={CONTENT_COLUMN_CELL_STYLE}>
+                    {formatSize(entry.size)}
+                  </Table.Cell>
+                  <Table.Cell collapsing style={CONTENT_COLUMN_CELL_STYLE}>
+                    {formatDate(entry.last_modified)}
                   </Table.Cell>
                 </Table.Row>
               ))}

@@ -6,8 +6,13 @@ import { branch, compose, pure, renderComponent } from "recompose";
 
 import { changeLocale } from "ducks/locale";
 
+const LANGUAGE_TO_COUNTRY = {
+  en: "gb",
+  hy: "am"
+};
+
 function checkCountry(shortcut) {
-  return shortcut === "en" ? "gb" : shortcut;
+  return LANGUAGE_TO_COUNTRY[shortcut] || shortcut;
 }
 
 function icon({ shortcut }) {
