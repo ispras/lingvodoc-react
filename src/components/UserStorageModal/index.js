@@ -581,118 +581,125 @@ const UserStorageModal = ({ close }) => {
           </Segment>
         )}
 
-        <div style={{ marginBottom: "1em" }}>
-          <Dropdown
-            disabled={uploading || deleting}
-            icon={{ name: "dropdown", style: { color: "#767676" } }}
-            trigger={
-              <Button
-                content={`${getTranslation("Browse")}...`}
+        <div
+          style={{
+            marginBottom: "1em",
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "space-between"
+          }}
+        >
+          <div
+            style={{
+              flex: "0 1 auto",
+              width: "fit-content",
+              maxWidth: "100%",
+              minWidth: 0,
+              marginRight: "0.5em",
+              padding: "0.75em 1.25em",
+              border: "1px solid rgba(255, 165, 0, 0.25)",
+              borderRadius: "8px",
+              backgroundColor: "rgba(255, 165, 0, 0.04)"
+            }}
+          >
+            {uploadFiles.length === 0 && (
+              <div style={{ marginBottom: "0.5em", color: "#999999" }}>{getTranslation("No file selected")}</div>
+            )}
+            {uploadFiles.length > 0 && (
+              <div style={{ marginBottom: "0.5em" }}>
+                {visibleUploadFiles.map((file, index) => (
+                  <div key={`${getUploadPath(file)}-${index}`}>{getUploadPath(file)}</div>
+                ))}
+                <div
+                  style={{
+                    marginTop: "0.5em",
+                    display: "inline-flex",
+                    flexDirection: "column",
+                    alignItems: "stretch"
+                  }}
+                >
+                  {uploadFiles.length > MAX_VISIBLE_UPLOAD_FILES && (
+                    <Button
+                      type="button"
+                      basic
+                      content={showAllUploadFiles ? getTranslation("See less...") : getTranslation("See more...")}
+                      onClick={() => setShowAllUploadFiles(prev => !prev)}
+                      style={{ width: "150px", marginBottom: "0.5em" }}
+                    />
+                  )}
+                  <Button
+                    color="green"
+                    content={getTranslation("Upload")}
+                    disabled={uploading || deleting}
+                    loading={uploading}
+                    onClick={onUpload}
+                    style={{ width: "150px" }}
+                  />
+                </div>
+              </div>
+            )}
+            <div style={{ display: "flex", alignItems: "center" }}>
+              <Dropdown
                 disabled={uploading || deleting}
-                style={{ backgroundColor: "#e0e1e2", color: "#767676" }}
+                icon={{ name: "dropdown", style: { color: "#767676" } }}
+                trigger={
+                  <Button
+                    content={`${getTranslation("Browse")}...`}
+                    disabled={uploading || deleting}
+                    style={{ backgroundColor: "#e0e1e2", color: "#767676" }}
+                  />
+                }
+                options={[
+                  { key: "files", text: getTranslation("Browse files"), value: "files" },
+                  { key: "folder", text: getTranslation("Browse folder"), value: "folder" }
+                ]}
+                onChange={(_event, dropdownData) => {
+                  if (dropdownData.value === "files") {
+                    fileInputRef.current?.click();
+                  } else if (dropdownData.value === "folder") {
+                    folderInputRef.current?.click();
+                  }
+                }}
+                style={{ marginRight: "0.5em" }}
               />
-            }
-            options={[
-              { key: "files", text: getTranslation("Browse files"), value: "files" },
-              { key: "folder", text: getTranslation("Browse folder"), value: "folder" }
-            ]}
-            onChange={(_event, dropdownData) => {
-              if (dropdownData.value === "files") {
-                fileInputRef.current?.click();
-              } else if (dropdownData.value === "folder") {
-                folderInputRef.current?.click();
-              }
-            }}
-            style={{ marginRight: "0.5em" }}
-          />
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            style={{ display: "none" }}
-            onChange={event => {
-              setUploadFiles(Array.from(event.target.files || []));
-              setShowAllUploadFiles(false);
-            }}
-          />
-          <input
-            ref={folderInputRef}
-            type="file"
-            multiple
-            webkitdirectory=""
-            style={{ display: "none" }}
-            onChange={event => {
-              setUploadFiles(Array.from(event.target.files || []));
-              setShowAllUploadFiles(false);
-            }}
-          />
-        </div>
-
-        {uploadFiles.length === 0 && (
-          <div style={{ marginBottom: "1em" }}>{getTranslation("No file selected")}</div>
-        )}
-        {uploadFiles.length > 0 && (
-          <div style={{ marginBottom: "1em" }}>
-            {visibleUploadFiles.map((file, index) => (
-              <div key={`${getUploadPath(file)}-${index}`}>{getUploadPath(file)}</div>
-            ))}
-            <div
-              style={{
-                marginTop: "0.5em",
-                display: "inline-flex",
-                flexDirection: "column",
-                alignItems: "stretch"
-              }}
-            >
-              {uploadFiles.length > MAX_VISIBLE_UPLOAD_FILES && (
-                <Button
-                  type="button"
-                  basic
-                  content={showAllUploadFiles ? getTranslation("See less...") : getTranslation("See more...")}
-                  onClick={() => setShowAllUploadFiles(prev => !prev)}
-                  style={{ width: "150px", marginBottom: "0.5em" }}
-                />
-              )}
-              <Button
-                color="green"
-                content={getTranslation("Upload")}
-                disabled={uploading || deleting}
-                loading={uploading}
-                onClick={onUpload}
-                style={{ width: "150px" }}
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                style={{ display: "none" }}
+                onChange={event => {
+                  setUploadFiles(Array.from(event.target.files || []));
+                  setShowAllUploadFiles(false);
+                }}
+              />
+              <input
+                ref={folderInputRef}
+                type="file"
+                multiple
+                webkitdirectory=""
+                style={{ display: "none" }}
+                onChange={event => {
+                  setUploadFiles(Array.from(event.target.files || []));
+                  setShowAllUploadFiles(false);
+                }}
               />
             </div>
           </div>
-        )}
-
-        <div style={{ marginBottom: "1em", display: "flex", alignItems: "center", justifyContent: "flex-end" }}>
-          <Button
-            basic
-            icon="download"
-            content={`${getTranslation("Download selected")} (${selectedEntries.length})`}
-            disabled={
-              selectedEntries.length === 0 ||
-              uploading ||
-              deleting ||
-              downloadingNames.length > 0 ||
-              deleteTargets !== null
-            }
-            onClick={onDownloadSelected}
-            style={{ marginRight: "0.5em" }}
-          />
-          <Button
-            negative
-            icon="trash"
-            content={`${getTranslation("Delete selected")} (${selectedEntries.length})`}
-            disabled={
-              selectedEntries.length === 0 ||
-              uploading ||
-              deleting ||
-              downloadingNames.length > 0 ||
-              deleteTargets !== null
-            }
-            onClick={startDelete}
-          />
+          <div style={{ display: "flex", alignItems: "center", flexShrink: 0, marginBottom: "0.75em" }}>
+            <Button
+              negative
+              icon="trash"
+              content={`${getTranslation("Delete selected")} (${selectedEntries.length})`}
+              disabled={
+                selectedEntries.length === 0 ||
+                uploading ||
+                deleting ||
+                downloadingNames.length > 0 ||
+                deleteTargets !== null
+              }
+              onClick={startDelete}
+            />
+          </div>
         </div>
 
         {loading && <Loader active inline centered content={getTranslation("Loading")} />}
@@ -715,7 +722,21 @@ const UserStorageModal = ({ close }) => {
                 <Table.HeaderCell>{getTranslation("Name")}</Table.HeaderCell>
                 <Table.HeaderCell>{getTranslation("Size")}</Table.HeaderCell>
                 <Table.HeaderCell>{getTranslation("Last modified at")}</Table.HeaderCell>
-                <Table.HeaderCell>{getTranslation("Download")}</Table.HeaderCell>
+                <Table.HeaderCell>
+                  <Button
+                    basic
+                    icon="download"
+                    content={`${getTranslation("Download selected")} (${selectedEntries.length})`}
+                    disabled={
+                      selectedEntries.length === 0 ||
+                      uploading ||
+                      deleting ||
+                      downloadingNames.length > 0 ||
+                      deleteTargets !== null
+                    }
+                    onClick={onDownloadSelected}
+                  />
+                </Table.HeaderCell>
               </Table.Row>
             </Table.Header>
             <Table.Body>
