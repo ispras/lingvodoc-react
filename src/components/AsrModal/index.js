@@ -1,9 +1,9 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Dropdown, Icon, Loader, Message, Modal, Segment, Tab, Table } from "semantic-ui-react";
-import { useLazyQuery } from "@apollo/client";
+import { useLazyQuery, useQuery } from "@apollo/client";
 import PropTypes from "prop-types";
 
-import { queryUserStorage } from "backend";
+import { queryHasUserStorage, queryUserStorage } from "backend";
 import TranslationContext from "Layout/TranslationContext";
 import {
   downloadUserStorageFile,
@@ -61,6 +61,8 @@ const AsrModal = ({ onClose }) => {
     queryUserStorage,
     { fetchPolicy: "network-only" }
   );
+  const { data: hasStorageData } = useQuery(queryHasUserStorage, { fetchPolicy: "network-only" });
+  const hasUserStorage = hasStorageData?.has_user_storage === true;
 
   const fileInputRef = useRef(null);
   const recorderRef = useRef(null); // MediaRecorder
@@ -133,6 +135,9 @@ const AsrModal = ({ onClose }) => {
 
   const onSourceOptionSelected = (e, { value }) => {
     if (submitting || recording || downloading) return;
+    if (value === SOURCE_STORAGE && !hasUserStorage) {
+      return;
+    }
 
     if (value === SOURCE_LOCAL) {
       if (source !== SOURCE_LOCAL) {
@@ -327,7 +332,12 @@ const AsrModal = ({ onClose }) => {
 
   const sourceOptions = [
     { key: SOURCE_LOCAL, value: SOURCE_LOCAL, text: getTranslation("From computer") },
-    { key: SOURCE_STORAGE, value: SOURCE_STORAGE, text: getTranslation("My storage") }
+    {
+      key: SOURCE_STORAGE,
+      value: SOURCE_STORAGE,
+      text: getTranslation("My storage"),
+      disabled: !hasUserStorage
+    }
   ];
 
   let fileStatusText;

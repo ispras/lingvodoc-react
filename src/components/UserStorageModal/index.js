@@ -734,7 +734,7 @@ const UserStorageModal = ({ close }) => {
           </div>
         </div>
 
-        {loading && <Loader active inline centered content={getTranslation("Loading")} />}
+        {loading && <Loader active inline="centered" content={getTranslation("Loading")} />}
         {error && (
           <Message negative>{`${getTranslation("General error, please contact administrators")}.`}</Message>
         )}
