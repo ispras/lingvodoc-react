@@ -1,0 +1,124 @@
+<svg width="600" height="220" viewBox="24 70 600 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <g stroke-linecap="round" stroke-linejoin="round" transform="translate(0 -72)">
+    <!-- Left stack -->
+    <g>
+      <ellipse cx="150" cy="316" rx="108" ry="9" fill="#e9e9e9"/>
+
+      <rect x="52" y="270" width="196" height="36" rx="6" fill="#f1f1f1" stroke="#9e9e9e" stroke-width="2.4"/>
+      <line x1="72" y1="270" x2="72" y2="306" stroke="#bdbdbd" stroke-width="2"/>
+      <rect x="92" y="283" width="46" height="11" rx="2" fill="#fafafa" stroke="#c2c2c2" stroke-width="1.6"/>
+      <line x1="223" y1="282" x2="241" y2="282" stroke="#c2c2c2" stroke-width="1.8"/>
+      <line x1="223" y1="288" x2="241" y2="288" stroke="#c2c2c2" stroke-width="1.8"/>
+      <line x1="223" y1="294" x2="241" y2="294" stroke="#c2c2c2" stroke-width="1.8"/>
+
+      <rect x="64" y="236" width="172" height="34" rx="6" fill="#fafafa" stroke="#9e9e9e" stroke-width="2.4"/>
+      <line x1="84" y1="236" x2="84" y2="270" stroke="#bdbdbd" stroke-width="2"/>
+      <rect x="104" y="248" width="40" height="11" rx="2" fill="#ffffff" stroke="#c2c2c2" stroke-width="1.6"/>
+      <line x1="211" y1="247" x2="229" y2="247" stroke="#c2c2c2" stroke-width="1.8"/>
+      <line x1="211" y1="253" x2="229" y2="253" stroke="#c2c2c2" stroke-width="1.8"/>
+      <line x1="211" y1="259" x2="229" y2="259" stroke="#c2c2c2" stroke-width="1.8"/>
+
+      <rect x="56" y="204" width="184" height="32" rx="6" fill="#ededed" stroke="#9e9e9e" stroke-width="2.4"/>
+      <line x1="76" y1="204" x2="76" y2="236" stroke="#bdbdbd" stroke-width="2"/>
+      <rect x="96" y="214" width="48" height="11" rx="2" fill="#fafafa" stroke="#c2c2c2" stroke-width="1.6"/>
+      <line x1="217" y1="214" x2="233" y2="214" stroke="#c2c2c2" stroke-width="1.8"/>
+      <line x1="217" y1="220" x2="233" y2="220" stroke="#c2c2c2" stroke-width="1.8"/>
+      <line x1="217" y1="226" x2="233" y2="226" stroke="#c2c2c2" stroke-width="1.8"/>
+
+      <!-- Rope -->
+      <path d="M113 205 C112 235 112 275 113 304" stroke="#8c8c8c" stroke-width="2.2"/>
+      <path d="M120 205 C119 235 119 275 120 304" stroke="#8c8c8c" stroke-width="2.2"/>
+      <line x1="113" y1="213" x2="120" y2="219" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="113" y1="227" x2="120" y2="233" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="113" y1="241" x2="120" y2="247" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="113" y1="255" x2="120" y2="261" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="113" y1="269" x2="120" y2="275" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="113" y1="283" x2="120" y2="289" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="113" y1="297" x2="120" y2="303" stroke="#8c8c8c" stroke-width="1.6"/>
+
+      <path d="M180 205 C179 235 179 275 180 304" stroke="#8c8c8c" stroke-width="2.2"/>
+      <path d="M187 205 C186 235 186 275 187 304" stroke="#8c8c8c" stroke-width="2.2"/>
+      <line x1="180" y1="213" x2="187" y2="219" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="180" y1="227" x2="187" y2="233" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="180" y1="241" x2="187" y2="247" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="180" y1="255" x2="187" y2="261" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="180" y1="269" x2="187" y2="275" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="180" y1="283" x2="187" y2="289" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="180" y1="297" x2="187" y2="303" stroke="#8c8c8c" stroke-width="1.6"/>
+
+      <path d="M113 205 C126 193 174 193 187 205" stroke="#8c8c8c" stroke-width="2.6"/>
+      <path d="M149 194 C136 179 120 181 125 192 C128 200 141 200 149 194" stroke="#8c8c8c" stroke-width="2.4" fill="#f6f6f6"/>
+      <path d="M149 194 C162 179 178 181 173 192 C170 200 157 200 149 194" stroke="#8c8c8c" stroke-width="2.4" fill="#f6f6f6"/>
+      <circle cx="149" cy="194" r="4" fill="#8c8c8c"/>
+      <path d="M147 197 C142 203 135 207 127 209" stroke="#8c8c8c" stroke-width="2.2"/>
+      <path d="M151 197 C156 203 163 207 171 209" stroke="#8c8c8c" stroke-width="2.2"/>
+    </g>
+
+    <!-- Right stack -->
+    <g transform="translate(20 0)">
+      <ellipse cx="452" cy="330" rx="112" ry="9" fill="#e9e9e9"/>
+
+      <rect x="350" y="282" width="200" height="38" rx="6" fill="#efefef" stroke="#9e9e9e" stroke-width="2.4"/>
+      <line x1="372" y1="282" x2="372" y2="320" stroke="#bdbdbd" stroke-width="2"/>
+      <rect x="392" y="296" width="52" height="12" rx="2" fill="#fafafa" stroke="#c2c2c2" stroke-width="1.6"/>
+      <line x1="524" y1="295" x2="542" y2="295" stroke="#c2c2c2" stroke-width="1.8"/>
+      <line x1="524" y1="301" x2="542" y2="301" stroke="#c2c2c2" stroke-width="1.8"/>
+      <line x1="524" y1="307" x2="542" y2="307" stroke="#c2c2c2" stroke-width="1.8"/>
+
+      <rect x="366" y="246" width="172" height="36" rx="6" fill="#fafafa" stroke="#9e9e9e" stroke-width="2.4"/>
+      <line x1="388" y1="246" x2="388" y2="282" stroke="#bdbdbd" stroke-width="2"/>
+      <rect x="406" y="259" width="44" height="11" rx="2" fill="#ffffff" stroke="#c2c2c2" stroke-width="1.6"/>
+      <line x1="511" y1="258" x2="529" y2="258" stroke="#c2c2c2" stroke-width="1.8"/>
+      <line x1="511" y1="264" x2="529" y2="264" stroke="#c2c2c2" stroke-width="1.8"/>
+      <line x1="511" y1="270" x2="529" y2="270" stroke="#c2c2c2" stroke-width="1.8"/>
+
+      <rect x="354" y="212" width="190" height="34" rx="6" fill="#ededed" stroke="#9e9e9e" stroke-width="2.4"/>
+      <line x1="376" y1="212" x2="376" y2="246" stroke="#bdbdbd" stroke-width="2"/>
+      <rect x="394" y="224" width="50" height="11" rx="2" fill="#fafafa" stroke="#c2c2c2" stroke-width="1.6"/>
+      <line x1="517" y1="223" x2="535" y2="223" stroke="#c2c2c2" stroke-width="1.8"/>
+      <line x1="517" y1="229" x2="535" y2="229" stroke="#c2c2c2" stroke-width="1.8"/>
+      <line x1="517" y1="235" x2="535" y2="235" stroke="#c2c2c2" stroke-width="1.8"/>
+
+      <rect x="368" y="178" width="188" height="34" rx="6" fill="#f4f4f4" stroke="#9e9e9e" stroke-width="2.4"/>
+      <line x1="390" y1="178" x2="390" y2="212" stroke="#bdbdbd" stroke-width="2"/>
+      <rect x="408" y="190" width="48" height="11" rx="2" fill="#ffffff" stroke="#c2c2c2" stroke-width="1.6"/>
+      <line x1="525" y1="189" x2="543" y2="189" stroke="#c2c2c2" stroke-width="1.8"/>
+      <line x1="525" y1="195" x2="543" y2="195" stroke="#c2c2c2" stroke-width="1.8"/>
+      <line x1="525" y1="201" x2="543" y2="201" stroke="#c2c2c2" stroke-width="1.8"/>
+
+      <!-- Rope -->
+      <path d="M414 179 C413 210 413 290 414 322" stroke="#8c8c8c" stroke-width="2.2"/>
+      <path d="M421 179 C420 210 420 290 421 322" stroke="#8c8c8c" stroke-width="2.2"/>
+      <line x1="414" y1="187" x2="421" y2="193" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="414" y1="201" x2="421" y2="207" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="414" y1="215" x2="421" y2="221" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="414" y1="229" x2="421" y2="235" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="414" y1="243" x2="421" y2="249" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="414" y1="257" x2="421" y2="263" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="414" y1="271" x2="421" y2="277" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="414" y1="285" x2="421" y2="291" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="414" y1="299" x2="421" y2="305" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="414" y1="313" x2="421" y2="319" stroke="#8c8c8c" stroke-width="1.6"/>
+
+      <path d="M494 179 C493 210 493 290 494 322" stroke="#8c8c8c" stroke-width="2.2"/>
+      <path d="M501 179 C500 210 500 290 501 322" stroke="#8c8c8c" stroke-width="2.2"/>
+      <line x1="494" y1="187" x2="501" y2="193" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="494" y1="201" x2="501" y2="207" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="494" y1="215" x2="501" y2="221" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="494" y1="229" x2="501" y2="235" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="494" y1="243" x2="501" y2="249" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="494" y1="257" x2="501" y2="263" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="494" y1="271" x2="501" y2="277" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="494" y1="285" x2="501" y2="291" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="494" y1="299" x2="501" y2="305" stroke="#8c8c8c" stroke-width="1.6"/>
+      <line x1="494" y1="313" x2="501" y2="319" stroke="#8c8c8c" stroke-width="1.6"/>
+
+      <path d="M414 179 C428 166 487 166 501 179" stroke="#8c8c8c" stroke-width="2.6"/>
+      <path d="M458 168 C445 153 429 155 434 166 C437 174 450 174 458 168" stroke="#8c8c8c" stroke-width="2.4" fill="#f6f6f6"/>
+      <path d="M458 168 C471 153 487 155 482 166 C479 174 466 174 458 168" stroke="#8c8c8c" stroke-width="2.4" fill="#f6f6f6"/>
+      <circle cx="458" cy="168" r="4" fill="#8c8c8c"/>
+      <path d="M456 171 C451 177 444 181 436 183" stroke="#8c8c8c" stroke-width="2.2"/>
+      <path d="M460 171 C465 177 472 181 480 183" stroke="#8c8c8c" stroke-width="2.2"/>
+    </g>
+  </g>
+</svg>
