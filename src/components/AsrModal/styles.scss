@@ -20,6 +20,23 @@
     min-width: 12em;
   }
 
+  .asr-storage-panel {
+    margin: 0.25em 0 0.75em;
+    max-height: 18em;
+    overflow-y: auto;
+  }
+
+  .asr-storage-table {
+    margin: 0 !important;
+  }
+
+  .asr-storage-path {
+    margin-top: 0.15em;
+    color: #888;
+    font-size: 0.9em;
+    word-break: break-all;
+  }
+
   .asr-or {
     color: #999;
   }

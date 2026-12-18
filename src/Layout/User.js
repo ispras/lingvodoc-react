@@ -2,20 +2,20 @@ import React, { useCallback, useContext, useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { Link, useNavigate } from "react-router-dom";
 import { Dropdown, Icon, Menu } from "semantic-ui-react";
-import { useApolloClient } from "@apollo/client";
+import { useApolloClient, useQuery } from "@apollo/client";
 import PropTypes from "prop-types";
 
 import { getId, getUser, signOut } from "api/user";
+import { queryHasUserStorage, queryIsProxy } from "backend";
 import EditUserModal from "components/EditUserModal";
 import SignInModal from "components/SignInModal";
 import SignUpModal from "components/SignUpModal";
+import UserStorageModal from "components/UserStorageModal";
 import { setIsAuthenticated } from "ducks/auth";
 import { openModal as openBanModal } from "ducks/ban";
 import { requestUser, setError, setUser } from "ducks/user";
 import TranslationContext from "Layout/TranslationContext";
 import { startTrackUser, stopTrackUser } from "utils/matomo";
-import { queryIsProxy } from "backend";
-import { useQuery } from "@apollo/client";
 
 import imageUser from "../images/user.svg";
 
@@ -85,9 +85,11 @@ const Signed = ({ user }) => {
   const dispatch = useDispatch();
 
   const [editModal, setEditModal] = useState(false);
+  const [storageModal, setStorageModal] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
   const getTranslation = useContext(TranslationContext);
+  const { data: storageData } = useQuery(queryHasUserStorage, { fetchPolicy: "network-only" });
 
   const logoutUser = useCallback(async () => {
     setLoggingOut(true);
@@ -128,6 +130,11 @@ const Signed = ({ user }) => {
           <Dropdown.Item as={Link} to="/files">
             {getTranslation("My files")}
           </Dropdown.Item>
+          {storageData?.has_user_storage && (
+            <Dropdown.Item as="a" onClick={() => setStorageModal(true)}>
+              {getTranslation("My storage")}
+            </Dropdown.Item>
+          )}
           <Dropdown.Item as={Link} to="/grants">
             {getTranslation("Grants")}
           </Dropdown.Item>
@@ -148,6 +155,7 @@ const Signed = ({ user }) => {
         </Dropdown.Menu>
       </Dropdown>
       {editModal && <EditUserModal user={user} setUser={setUser} close={() => setEditModal(false)} />}
+      {storageModal && <UserStorageModal close={() => setStorageModal(false)} />}
     </>
   );
 };
