@@ -106,6 +106,11 @@ const entryKey = entry => `${entry.is_dir ? "dir" : "file"}:${entry.name}`;
 
 const getBaseName = name => name.split("/").pop() || name;
 
+const getParentName = name => {
+  const index = name.lastIndexOf("/");
+  return index === -1 ? null : name.slice(0, index);
+};
+
 const getUploadPath = file => {
   const relativePath = file.webkitRelativePath;
   return relativePath && relativePath.length > 0 ? relativePath : file.name;
@@ -179,6 +184,35 @@ const UserStorageModal = ({ close }) => {
     return children;
   }, [files]);
 
+  const entriesByName = useMemo(() => {
+    const map = new Map();
+    files.forEach(entry => map.set(entry.name, entry));
+    return map;
+  }, [files]);
+
+  const descendantsByFolder = useMemo(() => {
+    const result = new Map();
+
+    const collect = folderName => {
+      const children = entryTree.get(folderName) || [];
+      const descendants = [];
+
+      children.forEach(child => {
+        descendants.push(child);
+        if (child.is_dir) {
+          descendants.push(...collect(child.name));
+        }
+      });
+
+      result.set(folderName, descendants);
+      return descendants;
+    };
+
+    files.filter(entry => entry.is_dir).forEach(entry => collect(entry.name));
+
+    return result;
+  }, [entryTree, files]);
+
   const visibleEntries = useMemo(() => {
     const result = [];
 
@@ -204,9 +238,88 @@ const UserStorageModal = ({ close }) => {
     [files, selectedKeys]
   );
 
-  const toggleSelected = useCallback(key => {
-    setSelectedKeys(prev => (prev.includes(key) ? prev.filter(item => item !== key) : [...prev, key]));
-  }, []);
+  const isEntryChecked = useCallback(
+    entry => {
+      const key = entryKey(entry);
+      if (!entry.is_dir) {
+        return selectedKeys.includes(key);
+      }
+
+      const descendants = descendantsByFolder.get(entry.name) || [];
+      if (descendants.length === 0) {
+        return selectedKeys.includes(key);
+      }
+
+      return descendants.every(child => selectedKeys.includes(entryKey(child)));
+    },
+    [descendantsByFolder, selectedKeys]
+  );
+
+  const isEntryIndeterminate = useCallback(
+    entry => {
+      if (!entry.is_dir) {
+        return false;
+      }
+
+      const descendants = descendantsByFolder.get(entry.name) || [];
+      if (descendants.length === 0) {
+        return false;
+      }
+
+      const hasSelected = descendants.some(child => selectedKeys.includes(entryKey(child)));
+      return hasSelected && !descendants.every(child => selectedKeys.includes(entryKey(child)));
+    },
+    [descendantsByFolder, selectedKeys]
+  );
+
+  const toggleEntry = useCallback(
+    entry => {
+      const key = entryKey(entry);
+
+      setSelectedKeys(prev => {
+        const keys = new Set(prev);
+        const descendants = entry.is_dir ? descendantsByFolder.get(entry.name) || [] : [];
+        const checked = entry.is_dir
+          ? descendants.length === 0
+            ? keys.has(key)
+            : descendants.every(child => keys.has(entryKey(child)))
+          : keys.has(key);
+
+        const affected = [key, ...descendants.map(entryKey)];
+
+        if (checked) {
+          affected.forEach(item => keys.delete(item));
+        } else {
+          affected.forEach(item => keys.add(item));
+        }
+
+        let parentName = getParentName(entry.name);
+
+        while (parentName) {
+          const parentEntry = entriesByName.get(parentName);
+
+          if (parentEntry && parentEntry.is_dir) {
+            const parentDescendants = descendantsByFolder.get(parentName) || [];
+            const parentKey = entryKey(parentEntry);
+
+            if (
+              parentDescendants.length > 0 &&
+              parentDescendants.every(child => keys.has(entryKey(child)))
+            ) {
+              keys.add(parentKey);
+            } else {
+              keys.delete(parentKey);
+            }
+          }
+
+          parentName = getParentName(parentName);
+        }
+
+        return Array.from(keys);
+      });
+    },
+    [descendantsByFolder, entriesByName]
+  );
 
   const toggleExpanded = useCallback(folderName => {
     setExpandedFolders(prev =>
@@ -345,10 +458,24 @@ const UserStorageModal = ({ close }) => {
   const onDownloadSelected = useCallback(async () => {
     setErrorMessage(null);
 
-    for (const entry of selectedEntries) {
+    const topLevelSelected = selectedEntries.filter(entry => {
+      let parentName = getParentName(entry.name);
+
+      while (parentName) {
+        const parentEntry = entriesByName.get(parentName);
+        if (parentEntry && parentEntry.is_dir && selectedKeys.includes(entryKey(parentEntry))) {
+          return false;
+        }
+        parentName = getParentName(parentName);
+      }
+
+      return true;
+    });
+
+    for (const entry of topLevelSelected) {
       await downloadOne(entry.name, Boolean(entry.is_dir));
     }
-  }, [downloadOne, selectedEntries]);
+  }, [downloadOne, entriesByName, selectedEntries, selectedKeys]);
 
   const startDelete = useCallback(() => {
     if (selectedEntries.length === 0) {
@@ -596,8 +723,9 @@ const UserStorageModal = ({ close }) => {
                 <Table.Row key={entryKey(entry)}>
                   <Table.Cell collapsing>
                     <Checkbox
-                      checked={selectedKeys.includes(entryKey(entry))}
-                      onChange={() => toggleSelected(entryKey(entry))}
+                      checked={isEntryChecked(entry)}
+                      indeterminate={isEntryIndeterminate(entry)}
+                      onChange={() => toggleEntry(entry)}
                       disabled={deleteTargets !== null || deleting}
                     />
                   </Table.Cell>
