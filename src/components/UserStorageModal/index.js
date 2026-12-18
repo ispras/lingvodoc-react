@@ -730,28 +730,39 @@ const UserStorageModal = ({ close }) => {
               alignSelf: "stretch",
               minWidth: 0,
               margin: "0 0.75em",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-around",
+              position: "relative",
               overflow: "hidden"
             }}
           >
-            {stackTiles.count > 0 &&
-              Array.from({ length: stackTiles.count }).map((_, index) => (
-                <img
-                  key={index}
-                  src={tableBackground}
-                  alt=""
-                  draggable={false}
-                  style={{
-                    flex: "0 0 auto",
-                    width: `${stackTiles.itemHeight * BOOK_STACKS_TILE_ASPECT}px`,
-                    height: `${stackTiles.itemHeight}px`,
-                    display: "block",
-                    userSelect: "none"
-                  }}
-                />
-              ))}
+            <div
+              style={{
+                position: "absolute",
+                top: 0,
+                right: 0,
+                bottom: 0,
+                left: 0,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-around"
+              }}
+            >
+              {stackTiles.count > 0 &&
+                Array.from({ length: stackTiles.count }).map((_, index) => (
+                  <img
+                    key={index}
+                    src={tableBackground}
+                    alt=""
+                    draggable={false}
+                    style={{
+                      flex: "0 0 auto",
+                      width: `${stackTiles.itemHeight * BOOK_STACKS_TILE_ASPECT}px`,
+                      height: `${stackTiles.itemHeight}px`,
+                      display: "block",
+                      userSelect: "none"
+                    }}
+                  />
+                ))}
+            </div>
           </div>
           <div
             style={{
@@ -774,7 +785,7 @@ const UserStorageModal = ({ close }) => {
                 deleteTargets !== null
               }
               onClick={startDelete}
-              style={{ marginBottom: "0.5em", whiteSpace: "nowrap" }}
+              style={{ marginBottom: "1em", whiteSpace: "nowrap" }}
             />
             <Button
               basic
