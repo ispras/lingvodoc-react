@@ -1,5 +1,4 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { useSelector } from "react-redux";
 import { Button, Checkbox, Dropdown, Input, Label, Loader, Message, Modal, Segment, Table } from "semantic-ui-react";
 import { useMutation, useQuery } from "@apollo/client";
 import PropTypes from "prop-types";
@@ -37,14 +36,6 @@ const formatSize = size => {
 
 const MAX_VISIBLE_UPLOAD_FILES = 5;
 
-const DATE_LOCALES = {
-  ru: "ru-RU",
-  en: "en-US",
-  fi: "fi-FI",
-  fr: "fr-FR",
-  de: "de-DE"
-};
-
 const parseStorageDate = value => {
   if (value === null || value === undefined || value === "") {
     return null;
@@ -65,43 +56,18 @@ const parseStorageDate = value => {
   return Number.isNaN(date.getTime()) ? null : date;
 };
 
-const createDateTimeFormatter = selectedLocale => {
-  const localeTag =
-    DATE_LOCALES[selectedLocale?.shortcut] ||
-    selectedLocale?.shortcut ||
-    (typeof navigator !== "undefined" && navigator.language) ||
-    "en-US";
+const storageDateFormatter = new Intl.DateTimeFormat("en-US", {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23"
+});
 
-  let formatter = null;
-
-  try {
-    formatter = new Intl.DateTimeFormat(localeTag, {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23"
-    });
-  } catch (e) {
-    formatter = null;
-  }
-
-  return value => {
-    const date = parseStorageDate(value);
-    if (!date) {
-      return "";
-    }
-
-    try {
-      if (formatter) {
-        return formatter.format(date);
-      }
-      return date.toLocaleString(localeTag, { hour12: false });
-    } catch (e) {
-      return date.toLocaleString(undefined, { hour12: false });
-    }
-  };
+const formatStorageDate = value => {
+  const date = parseStorageDate(value);
+  return date ? storageDateFormatter.format(date) : "";
 };
 
 const getGraphQLErrorMessage = error =>
@@ -123,9 +89,6 @@ const getUploadPath = file => {
 
 const UserStorageModal = ({ close }) => {
   const getTranslation = useContext(TranslationContext);
-  const selectedLocale = useSelector(state => state.locale.selected);
-
-  const formatDate = useMemo(() => createDateTimeFormatter(selectedLocale), [selectedLocale]);
 
   const fileInputRef = useRef(null);
   const folderInputRef = useRef(null);
@@ -881,7 +844,7 @@ const UserStorageModal = ({ close }) => {
                     {formatSize(entry.size)}
                   </Table.Cell>
                   <Table.Cell collapsing style={CONTENT_COLUMN_CELL_STYLE}>
-                    {formatDate(entry.last_modified)}
+                    {formatStorageDate(entry.last_modified)}
                   </Table.Cell>
                 </Table.Row>
               ))}
