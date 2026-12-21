@@ -770,6 +770,7 @@ export const stringsToTranslate = [
   "Only registered users can work with files",
   "Only registered users can work with valency data",
   "Only to entries lacking words and transcriptions",
+  "Open",
   "Open map",
   "Opportunities",
   "optative",

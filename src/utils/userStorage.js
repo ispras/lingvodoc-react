@@ -41,14 +41,6 @@ export const splitUploadBatches = (
   return batches;
 };
 
-const MIME_TYPES_BY_EXTENSION = {
-  wav: "audio/wav",
-  mp3: "audio/mpeg",
-  ogg: "audio/ogg",
-  flac: "audio/flac",
-  webm: "audio/webm"
-};
-
 const storageDateFormatter = new Intl.DateTimeFormat("en-US", {
   year: "numeric",
   month: "short",
@@ -115,16 +107,26 @@ export const formatStorageDate = value => {
   return date ? storageDateFormatter.format(date) : "";
 };
 
-export const downloadUserStorageFile = async (
-  name,
-  { signal, fallbackErrorMessage = "Download failed", ownerLogin } = {}
-) => {
+export const getUserStorageFileUrl = (name, { ownerLogin, inline = false, download = false } = {}) => {
   const query = [`name=${encodeURIComponent(name)}`];
   if (ownerLogin) {
     query.push(`login=${encodeURIComponent(ownerLogin)}`);
   }
+  if (inline) {
+    query.push("inline=1");
+  }
+  if (download) {
+    query.push("download=1");
+  }
 
-  const response = await fetch(`${config.apiUrl}/user_storage/download?${query.join("&")}`, {
+  return `${config.apiUrl}/user_storage/download?${query.join("&")}`;
+};
+
+export const downloadUserStorageFile = async (
+  name,
+  { signal, fallbackErrorMessage = "Download failed", ownerLogin } = {}
+) => {
+  const response = await fetch(getUserStorageFileUrl(name, { ownerLogin, download: true }), {
     credentials: "include",
     signal
   });
@@ -146,13 +148,10 @@ export const downloadUserStorageFile = async (
 
   const blob = await response.blob();
   const baseName = getStorageBaseName(name);
-  const extension = getFileExtension(baseName);
-  const type =
-    MIME_TYPES_BY_EXTENSION[extension] ||
-    (blob.type && blob.type !== "application/octet-stream" ? blob.type : "") ||
-    "application/octet-stream";
 
-  return new File([blob], baseName, { type });
+  // Always use a neutral binary type for downloads so the browser cannot
+  // render/open the blob inline and can only save it as a file.
+  return new File([blob], baseName, { type: "application/octet-stream" });
 };
 
 export const buildUserStoragePublicLink = path => {

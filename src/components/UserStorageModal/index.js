@@ -21,6 +21,7 @@ import {
   getGraphQLErrorMessage,
   getStorageBaseName as getBaseName,
   getUserStorageDownloadLink,
+  getUserStorageFileUrl,
   splitUploadBatches
 } from "utils/userStorage";
 
@@ -70,6 +71,7 @@ const UserStorageModal = ({ close }) => {
   const [creatingLinkName, setCreatingLinkName] = useState(null);
   const [selectedOwnerLogin, setSelectedOwnerLogin] = useState(null);
   const [ownerSelectorWidth, setOwnerSelectorWidth] = useState(0);
+  const [openFileMenuKey, setOpenFileMenuKey] = useState(null);
 
   const targetOwnerLogin =
     isAdmin && selectedOwnerLogin && selectedOwnerLogin !== user.login ? selectedOwnerLogin : null;
@@ -113,6 +115,7 @@ const UserStorageModal = ({ close }) => {
     setConfirmationText("");
     setPublicLink(null);
     setErrorMessage(null);
+    setOpenFileMenuKey(null);
   }, []);
 
   const files = useMemo(
@@ -474,7 +477,7 @@ const UserStorageModal = ({ close }) => {
         link.click();
         link.remove();
 
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 
         return true;
       } catch (e) {
@@ -552,6 +555,38 @@ const UserStorageModal = ({ close }) => {
       window.logger.suc(getTranslation("Public link copied to clipboard"));
     }
   }, [getTranslation, publicLink]);
+
+  const openFileInBrowser = useCallback(
+    entry => {
+      if (!entry || entry.is_dir) {
+        return;
+      }
+
+      setErrorMessage(null);
+      const url = getUserStorageFileUrl(entry.name, {
+        ownerLogin: targetOwnerLogin,
+        inline: true
+      });
+      window.open(url, "_blank", "noopener,noreferrer");
+    },
+    [targetOwnerLogin]
+  );
+
+  const onFileMenuAction = useCallback(
+    async (entry, action) => {
+      setOpenFileMenuKey(null);
+
+      if (action === "open") {
+        openFileInBrowser(entry);
+      } else if (action === "create-public-link") {
+        await onCreatePublicLink(entry);
+      } else if (action === "download") {
+        setErrorMessage(null);
+        await downloadOne(entry.name, false);
+      }
+    },
+    [downloadOne, onCreatePublicLink, openFileInBrowser]
+  );
 
   const startDelete = useCallback(() => {
     if (!isOwnStorage || selectedEntries.length === 0) {
@@ -1055,36 +1090,73 @@ const UserStorageModal = ({ close }) => {
                           style={{ marginRight: "0.5em" }}
                         />
                       )}
-                      <span
-                        role={!entry.is_dir ? "button" : undefined}
-                        tabIndex={!entry.is_dir ? 0 : undefined}
-                        onClick={!entry.is_dir ? () => onCreatePublicLink(entry) : undefined}
-                        onKeyDown={
-                          !entry.is_dir
-                            ? event => {
-                                if (event.key === "Enter" || event.key === " ") {
-                                  event.preventDefault();
-                                  onCreatePublicLink(entry);
-                                }
-                              }
-                            : undefined
-                        }
-                        style={{
-                          fontWeight: entry.is_dir ? "bold" : undefined,
-                          fontStyle: !entry.is_dir && depth > 0 ? "italic" : undefined,
-                          color: entry.is_dir ? "blue" : !entry.is_dir && depth > 0 ? "green" : undefined,
-                          cursor: !entry.is_dir
-                            ? creatingLinkName === entry.name
-                              ? "progress"
-                              : "pointer"
-                            : undefined,
-                          textDecoration: !entry.is_dir ? "underline" : undefined,
-                          opacity: creatingLinkName === entry.name ? 0.6 : undefined
-                        }}
-                        title={!entry.is_dir ? getTranslation("Create public link") : entry.name}
-                      >
-                        {getBaseName(entry.name)}
-                      </span>
+                      {entry.is_dir ? (
+                        <span
+                          style={{
+                            fontWeight: "bold",
+                            color: "blue"
+                          }}
+                          title={entry.name}
+                        >
+                          {getBaseName(entry.name)}
+                        </span>
+                      ) : (
+                        <Dropdown
+                          icon={null}
+                          className="lingvo-dropdown-inline"
+                          trigger={
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              style={{
+                                fontStyle: depth > 0 ? "italic" : undefined,
+                                color: depth > 0 ? "green" : undefined,
+                                cursor: creatingLinkName === entry.name ? "progress" : "pointer",
+                                textDecoration: "underline",
+                                opacity: creatingLinkName === entry.name ? 0.6 : undefined
+                              }}
+                              title={entry.name}
+                            >
+                              {getBaseName(entry.name)}
+                            </span>
+                          }
+                          open={openFileMenuKey === entryKey(entry)}
+                          onOpen={() => setOpenFileMenuKey(entryKey(entry))}
+                          onClose={() => setOpenFileMenuKey(null)}
+                          selectOnBlur={false}
+                          pointing
+                        >
+                          <Dropdown.Menu>
+                            <Dropdown.Item
+                              value="open"
+                              text={getTranslation("Open")}
+                              onClick={event => {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                onFileMenuAction(entry, "open");
+                              }}
+                            />
+                            <Dropdown.Item
+                              value="create-public-link"
+                              text={getTranslation("Create public link")}
+                              onClick={event => {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                onFileMenuAction(entry, "create-public-link");
+                              }}
+                            />
+                            <Dropdown.Item
+                              value="download"
+                              text={getTranslation("Download")}
+                              onClick={event => {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                onFileMenuAction(entry, "download");
+                              }}
+                            />
+                          </Dropdown.Menu>
+                        </Dropdown>
+                      )}
                     </span>
                   </Table.Cell>
                   <Table.Cell collapsing style={CONTENT_COLUMN_CELL_STYLE}>
