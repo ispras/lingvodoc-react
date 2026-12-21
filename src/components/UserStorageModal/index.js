@@ -4,17 +4,21 @@ import { useMutation, useQuery } from "@apollo/client";
 import PropTypes from "prop-types";
 
 import {
+  createUserStoragePublicLinkMutation,
   deleteUserStorageFilesMutation,
   queryUserStorage,
   uploadUserStorageFilesMutation
 } from "backend";
 import TranslationContext from "Layout/TranslationContext";
 import {
+  buildUserStoragePublicLink,
+  copyTextToClipboard,
   downloadUserStorageFile,
   formatStorageDate,
   formatStorageSize as formatSize,
   getGraphQLErrorMessage,
   getStorageBaseName as getBaseName,
+  getUserStorageDownloadLink,
   splitUploadBatches
 } from "utils/userStorage";
 
@@ -57,10 +61,13 @@ const UserStorageModal = ({ close }) => {
   const [confirmationText, setConfirmationText] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
+  const [publicLink, setPublicLink] = useState(null);
+  const [creatingLinkName, setCreatingLinkName] = useState(null);
 
   const { data, error, loading, refetch } = useQuery(queryUserStorage, { fetchPolicy: "network-only" });
   const [uploadStorageFiles] = useMutation(uploadUserStorageFilesMutation);
   const [deleteStorageFiles] = useMutation(deleteUserStorageFilesMutation);
+  const [createStoragePublicLink] = useMutation(createUserStoragePublicLinkMutation);
 
   const files = useMemo(
     () => (data?.user_storage || []).filter(file => getBaseName(file.name) !== ".empty"),
@@ -431,6 +438,50 @@ const UserStorageModal = ({ close }) => {
     }
   }, [downloadOne, entriesByName, selectedEntries, selectedKeys]);
 
+  const onCreatePublicLink = useCallback(
+    async entry => {
+      if (!entry || entry.is_dir || creatingLinkName) {
+        return;
+      }
+
+      setErrorMessage(null);
+      setCreatingLinkName(entry.name);
+
+      try {
+        const result = await createStoragePublicLink({
+          variables: { name: entry.name }
+        });
+        const payload = result.data?.create_user_storage_public_link;
+
+        if (!payload?.triumph || !payload?.link) {
+          throw new Error(payload?.message || getTranslation("Failed to create public link"));
+        }
+
+        const url = buildUserStoragePublicLink(payload.link);
+        setPublicLink({ name: entry.name, url });
+
+        if (await copyTextToClipboard(url)) {
+          window.logger.suc(getTranslation("Public link copied to clipboard"));
+        }
+      } catch (e) {
+        setErrorMessage(getGraphQLErrorMessage(e) || getTranslation("Failed to create public link"));
+      } finally {
+        setCreatingLinkName(null);
+      }
+    },
+    [createStoragePublicLink, creatingLinkName, getTranslation]
+  );
+
+  const onCopyPublicLink = useCallback(async () => {
+    if (!publicLink) {
+      return;
+    }
+
+    if (await copyTextToClipboard(publicLink.url)) {
+      window.logger.suc(getTranslation("Public link copied to clipboard"));
+    }
+  }, [getTranslation, publicLink]);
+
   const startDelete = useCallback(() => {
     if (selectedEntries.length === 0) {
       return;
@@ -498,6 +549,42 @@ const UserStorageModal = ({ close }) => {
         {errorMessage && (
           <Message negative onDismiss={() => setErrorMessage(null)}>
             {errorMessage}
+          </Message>
+        )}
+
+        {publicLink && (
+          <Message positive onDismiss={() => setPublicLink(null)}>
+            <Message.Header>{`${getTranslation("Public link")}: ${publicLink.name}`}</Message.Header>
+            <div style={{ marginTop: "0.5em", wordBreak: "break-all" }}>
+              <a href={publicLink.url} target="_blank" rel="noopener noreferrer">
+                {publicLink.url}
+              </a>
+            </div>
+            <div
+              style={{
+                marginTop: "0.5em",
+                display: "flex",
+                alignItems: "center",
+                gap: "0.75em",
+                flexWrap: "wrap"
+              }}
+            >
+              <Button
+                type="button"
+                basic
+                size="mini"
+                icon="copy"
+                content={getTranslation("Copy link")}
+                onClick={onCopyPublicLink}
+              />
+              <a
+                href={getUserStorageDownloadLink(publicLink.url)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {getTranslation("Download")}
+              </a>
+            </div>
           </Message>
         )}
 
@@ -796,12 +883,32 @@ const UserStorageModal = ({ close }) => {
                         />
                       )}
                       <span
+                        role={!entry.is_dir ? "button" : undefined}
+                        tabIndex={!entry.is_dir ? 0 : undefined}
+                        onClick={!entry.is_dir ? () => onCreatePublicLink(entry) : undefined}
+                        onKeyDown={
+                          !entry.is_dir
+                            ? event => {
+                                if (event.key === "Enter" || event.key === " ") {
+                                  event.preventDefault();
+                                  onCreatePublicLink(entry);
+                                }
+                              }
+                            : undefined
+                        }
                         style={{
                           fontWeight: entry.is_dir ? "bold" : undefined,
                           fontStyle: !entry.is_dir && depth > 0 ? "italic" : undefined,
-                          color: entry.is_dir ? "blue" : !entry.is_dir && depth > 0 ? "green" : undefined
+                          color: entry.is_dir ? "blue" : !entry.is_dir && depth > 0 ? "green" : undefined,
+                          cursor: !entry.is_dir
+                            ? creatingLinkName === entry.name
+                              ? "progress"
+                              : "pointer"
+                            : undefined,
+                          textDecoration: !entry.is_dir ? "underline" : undefined,
+                          opacity: creatingLinkName === entry.name ? 0.6 : undefined
                         }}
-                        title={entry.name}
+                        title={!entry.is_dir ? getTranslation("Create public link") : entry.name}
                       >
                         {getBaseName(entry.name)}
                       </span>

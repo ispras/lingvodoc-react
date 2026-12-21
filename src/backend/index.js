@@ -330,3 +330,13 @@ export const deleteUserStorageFilesMutation = gql`
     }
   }
 `;
+
+export const createUserStoragePublicLinkMutation = gql`
+  mutation createUserStoragePublicLink($name: String!) {
+    create_user_storage_public_link(name: $name) {
+      triumph
+      message
+      link
+    }
+  }
+`;

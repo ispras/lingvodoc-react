@@ -146,3 +146,35 @@ export const downloadUserStorageFile = async (name, { signal, fallbackErrorMessa
 
   return new File([blob], baseName, { type });
 };
+
+export const buildUserStoragePublicLink = path => {
+  if (!path) {
+    return "";
+  }
+
+  if (/^https?:\/\//i.test(path)) {
+    return path;
+  }
+
+  const base = `${window.location.origin}${config.apiUrl}`.replace(/\/+$/, "");
+  return `${base}${path.startsWith("/") ? path : `/${path}`}`;
+};
+
+export const getUserStorageDownloadLink = url => `${url}${url.includes("?") ? "&" : "?"}download=1`;
+
+export const copyTextToClipboard = async text => {
+  if (
+    typeof navigator === "undefined" ||
+    !navigator.clipboard ||
+    typeof navigator.clipboard.writeText !== "function"
+  ) {
+    return false;
+  }
+
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (e) {
+    return false;
+  }
+};
