@@ -301,14 +301,20 @@ export const queryHasUserStorage = gql`
 `;
 
 export const queryUserStorage = gql`
-  query userStorage {
-    user_storage {
+  query userStorage($login: String) {
+    user_storage(login: $login) {
       name
       size
       last_modified
       etag
       is_dir
     }
+  }
+`;
+
+export const queryUserStorageOwners = gql`
+  query userStorageOwners {
+    user_storage_owners
   }
 `;
 
@@ -332,8 +338,8 @@ export const deleteUserStorageFilesMutation = gql`
 `;
 
 export const createUserStoragePublicLinkMutation = gql`
-  mutation createUserStoragePublicLink($name: String!) {
-    create_user_storage_public_link(name: $name) {
+  mutation createUserStoragePublicLink($name: String!, $login: String) {
+    create_user_storage_public_link(name: $name, login: $login) {
       triumph
       message
       link

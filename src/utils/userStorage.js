@@ -115,8 +115,16 @@ export const formatStorageDate = value => {
   return date ? storageDateFormatter.format(date) : "";
 };
 
-export const downloadUserStorageFile = async (name, { signal, fallbackErrorMessage = "Download failed" } = {}) => {
-  const response = await fetch(`${config.apiUrl}/user_storage/download?name=${encodeURIComponent(name)}`, {
+export const downloadUserStorageFile = async (
+  name,
+  { signal, fallbackErrorMessage = "Download failed", ownerLogin } = {}
+) => {
+  const query = [`name=${encodeURIComponent(name)}`];
+  if (ownerLogin) {
+    query.push(`login=${encodeURIComponent(ownerLogin)}`);
+  }
+
+  const response = await fetch(`${config.apiUrl}/user_storage/download?${query.join("&")}`, {
     credentials: "include",
     signal
   });

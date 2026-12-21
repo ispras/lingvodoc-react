@@ -1,4 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useSelector } from "react-redux";
 import { Button, Checkbox, Dropdown, Input, Label, Loader, Message, Modal, Segment, Table } from "semantic-ui-react";
 import { useMutation, useQuery } from "@apollo/client";
 import PropTypes from "prop-types";
@@ -7,6 +8,7 @@ import {
   createUserStoragePublicLinkMutation,
   deleteUserStorageFilesMutation,
   queryUserStorage,
+  queryUserStorageOwners,
   uploadUserStorageFilesMutation
 } from "backend";
 import TranslationContext from "Layout/TranslationContext";
@@ -43,10 +45,13 @@ const getUploadPath = file => {
 
 const UserStorageModal = ({ close }) => {
   const getTranslation = useContext(TranslationContext);
+  const user = useSelector(state => state.user.user) || {};
+  const isAdmin = user.id === 1;
 
   const fileInputRef = useRef(null);
   const folderInputRef = useRef(null);
   const stacksAreaRef = useRef(null);
+  const ownerSelectorRef = useRef(null);
 
   const [stackTiles, setStackTiles] = useState({ count: 0, itemHeight: 0 });
 
@@ -63,11 +68,52 @@ const UserStorageModal = ({ close }) => {
   const [errorMessage, setErrorMessage] = useState(null);
   const [publicLink, setPublicLink] = useState(null);
   const [creatingLinkName, setCreatingLinkName] = useState(null);
+  const [selectedOwnerLogin, setSelectedOwnerLogin] = useState(null);
+  const [ownerSelectorWidth, setOwnerSelectorWidth] = useState(0);
 
-  const { data, error, loading, refetch } = useQuery(queryUserStorage, { fetchPolicy: "network-only" });
+  const targetOwnerLogin =
+    isAdmin && selectedOwnerLogin && selectedOwnerLogin !== user.login ? selectedOwnerLogin : null;
+  const isOwnStorage = !targetOwnerLogin;
+
+  const { data: ownersData, loading: ownersLoading } = useQuery(queryUserStorageOwners, {
+    skip: !isAdmin,
+    fetchPolicy: "network-only"
+  });
+
+  const { data, error, loading, refetch } = useQuery(queryUserStorage, {
+    variables: { login: targetOwnerLogin },
+    fetchPolicy: "network-only"
+  });
   const [uploadStorageFiles] = useMutation(uploadUserStorageFilesMutation);
   const [deleteStorageFiles] = useMutation(deleteUserStorageFilesMutation);
   const [createStoragePublicLink] = useMutation(createUserStoragePublicLinkMutation);
+
+  const storageOwnerLogins = useMemo(() => {
+    const logins = ownersData?.user_storage_owners || [];
+
+    if (user.login && !logins.includes(user.login)) {
+      return [user.login, ...logins];
+    }
+
+    return logins;
+  }, [ownersData, user.login]);
+
+  const storageOwnerOptions = useMemo(
+    () => storageOwnerLogins.map(login => ({ key: login, value: login, text: login })),
+    [storageOwnerLogins]
+  );
+
+  const onStorageOwnerChange = useCallback((_event, dropdownData) => {
+    setSelectedOwnerLogin(dropdownData.value);
+    setSelectedKeys([]);
+    setExpandedFolders([]);
+    setUploadFiles([]);
+    setShowAllUploadFiles(false);
+    setDeleteTargets(null);
+    setConfirmationText("");
+    setPublicLink(null);
+    setErrorMessage(null);
+  }, []);
 
   const files = useMemo(
     () => (data?.user_storage || []).filter(file => getBaseName(file.name) !== ".empty"),
@@ -122,7 +168,31 @@ const UserStorageModal = ({ close }) => {
 
     window.addEventListener("resize", updateStackTiles);
     return () => window.removeEventListener("resize", updateStackTiles);
-  }, []);
+  }, [targetOwnerLogin]);
+
+  useEffect(() => {
+    const element = ownerSelectorRef.current;
+
+    if (!element) {
+      setOwnerSelectorWidth(0);
+      return undefined;
+    }
+
+    const updateOwnerSelectorWidth = () => {
+      setOwnerSelectorWidth(element.getBoundingClientRect().width);
+    };
+
+    updateOwnerSelectorWidth();
+
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(updateOwnerSelectorWidth);
+      observer.observe(element);
+      return () => observer.disconnect();
+    }
+
+    window.addEventListener("resize", updateOwnerSelectorWidth);
+    return () => window.removeEventListener("resize", updateOwnerSelectorWidth);
+  }, [isAdmin, targetOwnerLogin, user.login]);
 
   const entryTree = useMemo(() => {
     const children = new Map();
@@ -322,7 +392,7 @@ const UserStorageModal = ({ close }) => {
   );
 
   const onUpload = useCallback(async () => {
-    if (uploadFiles.length === 0) {
+    if (!isOwnStorage || uploadFiles.length === 0) {
       return;
     }
 
@@ -383,7 +453,7 @@ const UserStorageModal = ({ close }) => {
         folderInputRef.current.value = "";
       }
     }
-  }, [getTranslation, refetch, uploadFiles, uploadStorageFiles]);
+  }, [getTranslation, isOwnStorage, refetch, uploadFiles, uploadStorageFiles]);
 
   const downloadOne = useCallback(
     async (name, isDir = false) => {
@@ -391,7 +461,8 @@ const UserStorageModal = ({ close }) => {
 
       try {
         const downloadedFile = await downloadUserStorageFile(name, {
-          fallbackErrorMessage: getTranslation("Download failed")
+          fallbackErrorMessage: getTranslation("Download failed"),
+          ownerLogin: targetOwnerLogin
         });
         const objectUrl = URL.createObjectURL(downloadedFile);
         const link = document.createElement("a");
@@ -413,7 +484,7 @@ const UserStorageModal = ({ close }) => {
         setDownloadingNames(prev => prev.filter(item => item !== name));
       }
     },
-    [getTranslation]
+    [getTranslation, targetOwnerLogin]
   );
 
   const onDownloadSelected = useCallback(async () => {
@@ -449,7 +520,7 @@ const UserStorageModal = ({ close }) => {
 
       try {
         const result = await createStoragePublicLink({
-          variables: { name: entry.name }
+          variables: { name: entry.name, login: targetOwnerLogin }
         });
         const payload = result.data?.create_user_storage_public_link;
 
@@ -469,7 +540,7 @@ const UserStorageModal = ({ close }) => {
         setCreatingLinkName(null);
       }
     },
-    [createStoragePublicLink, creatingLinkName, getTranslation]
+    [createStoragePublicLink, creatingLinkName, getTranslation, targetOwnerLogin]
   );
 
   const onCopyPublicLink = useCallback(async () => {
@@ -483,7 +554,7 @@ const UserStorageModal = ({ close }) => {
   }, [getTranslation, publicLink]);
 
   const startDelete = useCallback(() => {
-    if (selectedEntries.length === 0) {
+    if (!isOwnStorage || selectedEntries.length === 0) {
       return;
     }
 
@@ -495,7 +566,7 @@ const UserStorageModal = ({ close }) => {
       fileCount: countFilesForEntries(selectedEntries),
       entryKeys: selectedEntries.map(entryKey)
     });
-  }, [countFilesForEntries, selectedEntries]);
+  }, [countFilesForEntries, isOwnStorage, selectedEntries]);
 
   const cancelDelete = useCallback(() => {
     setDeleteTargets(null);
@@ -542,10 +613,29 @@ const UserStorageModal = ({ close }) => {
     }
   }, [confirmationText, deleteStorageFiles, deleteTargets, expectedConfirmation, getTranslation, refetch]);
 
+  const storageOwnerDropdown = (
+    <Dropdown
+      selection
+      search
+      loading={ownersLoading}
+      options={storageOwnerOptions}
+      value={selectedOwnerLogin || user.login || ""}
+      onChange={onStorageOwnerChange}
+      style={{ minWidth: "16em" }}
+    />
+  );
+
+  const alignOrangeWithOwnerSelector =
+    isAdmin && !targetOwnerLogin && ownerSelectorWidth > 0;
+
   return (
     <Modal open className="lingvo-modal2" closeIcon onClose={close} size="large" dimmer="blurring">
-      <Modal.Header>{getTranslation("My storage")}</Modal.Header>
-      <Modal.Content scrolling>
+      <Modal.Header>
+        {targetOwnerLogin
+          ? `${getTranslation("User storage")}: ${targetOwnerLogin} (${getTranslation("Read-only")})`
+          : getTranslation("My storage")}
+      </Modal.Header>
+      <Modal.Content scrolling style={{ minHeight: "520px" }}>
         {errorMessage && (
           <Message negative onDismiss={() => setErrorMessage(null)}>
             {errorMessage}
@@ -622,188 +712,20 @@ const UserStorageModal = ({ close }) => {
           </Segment>
         )}
 
-        <div
-          style={{
-            marginBottom: "1em",
-            display: "flex",
-            alignItems: uploadFiles.length === 0 ? "stretch" : "flex-start",
-            justifyContent: "space-between"
-          }}
-        >
+        {targetOwnerLogin ? (
           <div
             style={{
-              flex: "0 1 auto",
-              width: "fit-content",
-              maxWidth: "100%",
-              minWidth: 0,
-              marginRight: "0.5em",
-              padding: "0.75em 1.25em",
-              border: "1px solid rgba(255, 165, 0, 0.25)",
-              borderRadius: "8px",
-              backgroundColor: "rgba(255, 165, 0, 0.04)"
-            }}
-          >
-            {uploadFiles.length === 0 && (
-              <div style={{ marginBottom: "0.5em", color: "#999999" }}>{getTranslation("No file selected")}</div>
-            )}
-            {uploadFiles.length > 0 && (
-              <div style={{ marginBottom: "0.5em" }}>
-                {visibleUploadFiles.map((file, index) => (
-                  <div key={`${getUploadPath(file)}-${index}`}>{getUploadPath(file)}</div>
-                ))}
-                <div
-                  style={{
-                    marginTop: "0.5em",
-                    display: "inline-flex",
-                    flexDirection: "column",
-                    alignItems: "stretch"
-                  }}
-                >
-                  {uploadFiles.length > MAX_VISIBLE_UPLOAD_FILES && (
-                    <Button
-                      type="button"
-                      basic
-                      content={showAllUploadFiles ? getTranslation("See less...") : getTranslation("See more...")}
-                      onClick={() => setShowAllUploadFiles(prev => !prev)}
-                      style={{ width: "150px", marginBottom: "0.5em" }}
-                    />
-                  )}
-                  <Button
-                    color="green"
-                    content={getTranslation("Upload")}
-                    disabled={uploading || deleting}
-                    loading={uploading}
-                    onClick={onUpload}
-                    style={{ width: "150px" }}
-                  />
-                  {uploading && uploadProgress && (
-                    <div
-                      style={{
-                        marginTop: "0.5em",
-                        width: "150px",
-                        fontSize: "0.9em",
-                        color: "#767676",
-                        textAlign: "center"
-                      }}
-                    >
-                      {`${getTranslation("Uploading")}... ${uploadProgress.uploaded} / ${uploadProgress.total}`}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-            <div style={{ display: "flex", alignItems: "center" }}>
-              <Dropdown
-                disabled={uploading || deleting}
-                icon={{ name: "dropdown", style: { color: "#767676" } }}
-                trigger={
-                  <Button
-                    content={`${getTranslation("Browse")}...`}
-                    disabled={uploading || deleting}
-                    style={{ backgroundColor: "#e0e1e2", color: "#767676" }}
-                  />
-                }
-                options={[
-                  { key: "files", text: getTranslation("Browse files"), value: "files" },
-                  { key: "folder", text: getTranslation("Browse folder"), value: "folder" }
-                ]}
-                onChange={(_event, dropdownData) => {
-                  if (dropdownData.value === "files") {
-                    fileInputRef.current?.click();
-                  } else if (dropdownData.value === "folder") {
-                    folderInputRef.current?.click();
-                  }
-                }}
-                style={{ marginRight: "0.5em" }}
-              />
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                style={{ display: "none" }}
-                onChange={event => {
-                  setUploadFiles(Array.from(event.target.files || []));
-                  setShowAllUploadFiles(false);
-                }}
-              />
-              <input
-                ref={folderInputRef}
-                type="file"
-                multiple
-                webkitdirectory=""
-                style={{ display: "none" }}
-                onChange={event => {
-                  setUploadFiles(Array.from(event.target.files || []));
-                  setShowAllUploadFiles(false);
-                }}
-              />
-            </div>
-          </div>
-          <div
-            ref={stacksAreaRef}
-            aria-hidden="true"
-            style={{
-              flex: "1 1 auto",
-              alignSelf: "stretch",
-              minWidth: 0,
-              margin: "0 0.75em",
-              position: "relative",
-              overflow: "hidden"
-            }}
-          >
-            <div
-              style={{
-                position: "absolute",
-                top: 0,
-                right: 0,
-                bottom: 0,
-                left: 0,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-around"
-              }}
-            >
-              {stackTiles.count > 0 &&
-                Array.from({ length: stackTiles.count }).map((_, index) => (
-                  <img
-                    key={index}
-                    src={tableBackground}
-                    alt=""
-                    draggable={false}
-                    style={{
-                      flex: "0 0 auto",
-                      width: `${stackTiles.itemHeight * BOOK_STACKS_TILE_ASPECT}px`,
-                      height: `${stackTiles.itemHeight}px`,
-                      display: "block",
-                      userSelect: "none"
-                    }}
-                  />
-                ))}
-            </div>
-          </div>
-          <div
-            style={{
+              marginBottom: "1em",
               display: "flex",
-              flexDirection: "column",
-              justifyContent: "space-between",
-              flexShrink: 0,
-              marginLeft: "0.5em"
+              alignItems: "center",
+              gap: "1em",
+              flexWrap: "nowrap"
             }}
           >
-            <Button
-              negative
-              icon="trash"
-              content={`${getTranslation("Delete selected")} (${selectedEntries.length})`}
-              disabled={
-                selectedEntries.length === 0 ||
-                uploading ||
-                deleting ||
-                downloadingNames.length > 0 ||
-                deleteTargets !== null
-              }
-              onClick={startDelete}
-              style={{ marginBottom: "1em", whiteSpace: "nowrap" }}
-            />
+            <span style={{ whiteSpace: "nowrap" }}>
+              {`${getTranslation("User")}:`}
+            </span>
+            {storageOwnerDropdown}
             <Button
               basic
               icon="download"
@@ -816,10 +738,261 @@ const UserStorageModal = ({ close }) => {
                 deleteTargets !== null
               }
               onClick={onDownloadSelected}
-              style={{ whiteSpace: "nowrap" }}
+              style={{ marginLeft: "auto", whiteSpace: "nowrap" }}
             />
           </div>
-        </div>
+        ) : (
+          <div
+            style={{
+              marginBottom: "1em",
+              display: "flex",
+              alignItems: "flex-start",
+              justifyContent: "space-between"
+            }}
+          >
+            <div
+              style={{
+                flex: "0 1 auto",
+                maxWidth: "100%",
+                minWidth: 0,
+                marginRight: "0.5em",
+                display: "flex",
+                flexDirection: "column"
+              }}
+            >
+              {isAdmin && !targetOwnerLogin && (
+                <div
+                  ref={ownerSelectorRef}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    alignSelf: "flex-start",
+                    gap: "0.75em",
+                    maxWidth: "100%",
+                    marginBottom: "1em"
+                  }}
+                >
+                  <span>{`${getTranslation("User")}:`}</span>
+                  {storageOwnerDropdown}
+                </div>
+              )}
+              <div
+                style={{
+                  flex: "0 1 auto",
+                  width: alignOrangeWithOwnerSelector ? `${ownerSelectorWidth}px` : "fit-content",
+                  maxWidth: "100%",
+                  minWidth: 0,
+                  boxSizing: "border-box",
+                  padding: "0.75em 1.25em",
+                  border: "1px solid rgba(255, 165, 0, 0.25)",
+                  borderRadius: "8px",
+                  backgroundColor: "rgba(255, 165, 0, 0.04)"
+                }}
+              >
+              <div style={{ width: alignOrangeWithOwnerSelector ? "100%" : "320px", maxWidth: "100%" }}>
+                {uploadFiles.length === 0 && (
+                  <div style={{ marginBottom: "0.5em", color: "#999999" }}>
+                    {isOwnStorage ? getTranslation("No file selected") : getTranslation("Read-only")}
+                  </div>
+                )}
+                {uploadFiles.length > 0 && (
+                  <div style={{ marginBottom: "0.5em" }}>
+                    {visibleUploadFiles.map((file, index) => (
+                      <div
+                        key={`${getUploadPath(file)}-${index}`}
+                        style={{ wordBreak: "break-word", overflowWrap: "anywhere" }}
+                      >
+                        {getUploadPath(file)}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {uploadFiles.length > MAX_VISIBLE_UPLOAD_FILES && (
+                  <Button
+                    type="button"
+                    basic
+                    content={showAllUploadFiles ? getTranslation("See less...") : getTranslation("See more...")}
+                    onClick={() => setShowAllUploadFiles(prev => !prev)}
+                    style={{ width: "100%", marginBottom: "0.5em" }}
+                  />
+                )}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
+                    gap: "0.5em",
+                    alignItems: "stretch"
+                  }}
+                >
+                  <Dropdown
+                    disabled={!isOwnStorage || uploading || deleting}
+                    icon={{
+                      name: "dropdown",
+                      style: {
+                        color: "#767676",
+                        position: "absolute",
+                        right: "0.75em",
+                        top: "50%",
+                        margin: 0,
+                        transform: "translateY(-50%)"
+                      }
+                    }}
+                    trigger={
+                      <Button
+                        content={`${getTranslation("Browse")}...`}
+                        disabled={!isOwnStorage || uploading || deleting}
+                        style={{
+                          display: "block",
+                          width: "100%",
+                          margin: 0,
+                          backgroundColor: "#e0e1e2",
+                          color: "#767676"
+                        }}
+                      />
+                    }
+                    options={[
+                      { key: "files", text: getTranslation("Browse files"), value: "files" },
+                      { key: "folder", text: getTranslation("Browse folder"), value: "folder" }
+                    ]}
+                    onChange={(_event, dropdownData) => {
+                      if (dropdownData.value === "files") {
+                        fileInputRef.current?.click();
+                      } else if (dropdownData.value === "folder") {
+                        folderInputRef.current?.click();
+                      }
+                    }}
+                    style={{ minWidth: 0 }}
+                  />
+                  <Button
+                    color="green"
+                    content={getTranslation("Upload")}
+                    disabled={!isOwnStorage || uploadFiles.length === 0 || uploading || deleting}
+                    loading={uploading}
+                    onClick={onUpload}
+                    style={{ margin: 0 }}
+                  />
+                </div>
+                {uploading && uploadProgress && (
+                  <div
+                    style={{
+                      marginTop: "0.5em",
+                      width: "100%",
+                      fontSize: "0.9em",
+                      color: "#767676",
+                      textAlign: "center"
+                    }}
+                  >
+                    {`${getTranslation("Uploading")}... ${uploadProgress.uploaded} / ${uploadProgress.total}`}
+                  </div>
+                )}
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  disabled={!isOwnStorage}
+                  style={{ display: "none" }}
+                  onChange={event => {
+                    setUploadFiles(Array.from(event.target.files || []));
+                    setShowAllUploadFiles(false);
+                  }}
+                />
+                <input
+                  ref={folderInputRef}
+                  type="file"
+                  multiple
+                  webkitdirectory=""
+                  disabled={!isOwnStorage}
+                  style={{ display: "none" }}
+                  onChange={event => {
+                    setUploadFiles(Array.from(event.target.files || []));
+                    setShowAllUploadFiles(false);
+                  }}
+                />
+              </div>
+            </div>
+            </div>
+            <div
+              ref={stacksAreaRef}
+              aria-hidden="true"
+              style={{
+                flex: "1 1 auto",
+                alignSelf: "stretch",
+                minWidth: 0,
+                margin: "0 0.75em",
+                position: "relative",
+                overflow: "hidden"
+              }}
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  right: 0,
+                  bottom: 0,
+                  left: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-around"
+                }}
+              >
+                {stackTiles.count > 0 &&
+                  Array.from({ length: stackTiles.count }).map((_, index) => (
+                    <img
+                      key={index}
+                      src={tableBackground}
+                      alt=""
+                      draggable={false}
+                      style={{
+                        flex: "0 0 auto",
+                        width: `${stackTiles.itemHeight * BOOK_STACKS_TILE_ASPECT}px`,
+                        height: `${stackTiles.itemHeight}px`,
+                        display: "block",
+                        userSelect: "none"
+                      }}
+                    />
+                  ))}
+              </div>
+            </div>
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                flexShrink: 0,
+                marginLeft: "0.5em"
+              }}
+            >
+              <Button
+                negative
+                icon="trash"
+                content={`${getTranslation("Delete selected")} (${selectedEntries.length})`}
+                disabled={
+                  !isOwnStorage ||
+                  selectedEntries.length === 0 ||
+                  uploading ||
+                  deleting ||
+                  downloadingNames.length > 0 ||
+                  deleteTargets !== null
+                }
+                onClick={startDelete}
+                style={{ marginBottom: "1em", whiteSpace: "nowrap" }}
+              />
+              <Button
+                basic
+                icon="download"
+                content={`${getTranslation("Download selected")} (${selectedEntries.length})`}
+                disabled={
+                  selectedEntries.length === 0 ||
+                  uploading ||
+                  deleting ||
+                  downloadingNames.length > 0 ||
+                  deleteTargets !== null
+                }
+                onClick={onDownloadSelected}
+                style={{ whiteSpace: "nowrap" }}
+              />
+            </div>
+          </div>
+        )}
 
         {loading && <Loader active inline="centered" content={getTranslation("Loading")} />}
         {error && (
