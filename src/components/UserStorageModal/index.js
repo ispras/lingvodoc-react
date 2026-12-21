@@ -1,14 +1,17 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
-import { Button, Checkbox, Dropdown, Input, Label, Loader, Message, Modal, Segment, Table } from "semantic-ui-react";
-import { useMutation, useQuery } from "@apollo/client";
+import { Button, Checkbox, Dropdown, Input, Label, Loader, Message, Modal, Table } from "semantic-ui-react";
+import { useLazyQuery, useMutation, useQuery } from "@apollo/client";
 import PropTypes from "prop-types";
 
 import {
   createUserStoragePublicLinkMutation,
   deleteUserStorageFilesMutation,
+  moveUserStorageEntriesMutation,
   queryUserStorage,
   queryUserStorageOwners,
+  queryUserStoragePublicLinks,
+  renameUserStorageEntryMutation,
   uploadUserStorageFilesMutation
 } from "backend";
 import TranslationContext from "Layout/TranslationContext";
@@ -19,15 +22,17 @@ import {
   formatStorageDate,
   formatStorageSize as formatSize,
   getGraphQLErrorMessage,
+  getMediaKind,
   getStorageBaseName as getBaseName,
   getUserStorageDownloadLink,
   getUserStorageFileUrl,
   splitUploadBatches
 } from "utils/userStorage";
 
-import tableBackground from "../../images/book_stacks_gray.svg";
+import windowIcon from "../../images/book_stack_icon.svg";
 
-const BOOK_STACKS_TILE_ASPECT = 600 / 220;
+import "./styles.scss";
+
 const CONTENT_COLUMN_CELL_STYLE = { paddingLeft: "1.25em", paddingRight: "1.25em" };
 
 const MAX_VISIBLE_UPLOAD_FILES = 5;
@@ -39,9 +44,92 @@ const getParentName = name => {
   return index === -1 ? null : name.slice(0, index);
 };
 
+const getCommonParentDirectory = entries => {
+  if (!entries || entries.length === 0) {
+    return "";
+  }
+
+  const splitParents = entries.map(entry => {
+    const parent = getParentName(entry.name);
+    return parent ? parent.split("/") : [];
+  });
+
+  let common = splitParents[0];
+
+  for (let index = 1; index < splitParents.length; index += 1) {
+    const parentParts = splitParents[index];
+    let partIndex = 0;
+
+    while (
+      partIndex < common.length &&
+      partIndex < parentParts.length &&
+      common[partIndex] === parentParts[partIndex]
+    ) {
+      partIndex += 1;
+    }
+
+    common = common.slice(0, partIndex);
+  }
+
+  return common.join("/");
+};
+
 const getUploadPath = file => {
   const relativePath = file.webkitRelativePath;
   return relativePath && relativePath.length > 0 ? relativePath : file.name;
+};
+
+const isNameInEntries = (name, entries) =>
+  entries.some(entry =>
+    entry.is_dir ? name.startsWith(`${entry.name}/`) : name === entry.name
+  );
+
+const getAffectedPublicLinks = (links, entries) =>
+  (links || []).filter(link => isNameInEntries(link.name, entries));
+
+const SMALL_MODAL_PROPS = {
+  className: "lingvo-modal2",
+  closeIcon: true,
+  size: "small",
+  dimmer: "blurring"
+};
+
+const handleDialogKeyDown = (event, { submit, cancel, submitDisabled = false }) => {
+  if (event.key === "Enter") {
+    if (submitDisabled) {
+      return;
+    }
+    event.preventDefault();
+    submit();
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    cancel();
+  }
+};
+
+const renderPublicLinkRows = links =>
+  links.map(link => (
+    <div key={`${link.name}:${link.link}`} style={{ wordBreak: "break-all" }}>
+      {link.name}:{" "}
+      <a href={link.link} target="_blank" rel="noopener noreferrer">
+        {link.link}
+      </a>
+    </div>
+  ));
+
+const getDropdownUpward = (anchorElement, menuHeight) => {
+  if (!anchorElement) {
+    return false;
+  }
+
+  const rect = anchorElement.getBoundingClientRect();
+  const scrollContent = anchorElement.closest(".ui.modal > .content");
+  const bottomLimit = scrollContent
+    ? Math.min(window.innerHeight, scrollContent.getBoundingClientRect().bottom)
+    : window.innerHeight;
+  const spaceBelow = bottomLimit - rect.bottom;
+
+  return spaceBelow < menuHeight;
 };
 
 const UserStorageModal = ({ close }) => {
@@ -51,10 +139,8 @@ const UserStorageModal = ({ close }) => {
 
   const fileInputRef = useRef(null);
   const folderInputRef = useRef(null);
-  const stacksAreaRef = useRef(null);
   const ownerSelectorRef = useRef(null);
-
-  const [stackTiles, setStackTiles] = useState({ count: 0, itemHeight: 0 });
+  const moveLinksRequestRef = useRef(0);
 
   const [selectedKeys, setSelectedKeys] = useState([]);
   const [expandedFolders, setExpandedFolders] = useState([]);
@@ -72,6 +158,51 @@ const UserStorageModal = ({ close }) => {
   const [selectedOwnerLogin, setSelectedOwnerLogin] = useState(null);
   const [ownerSelectorWidth, setOwnerSelectorWidth] = useState(0);
   const [openFileMenuKey, setOpenFileMenuKey] = useState(null);
+  const [entryMenuUpward, setEntryMenuUpward] = useState(false);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const [browseMenuOpen, setBrowseMenuOpen] = useState(false);
+  const [mediaPreview, setMediaPreview] = useState(null);
+  const [mediaPreviewError, setMediaPreviewError] = useState(null);
+  const [renameTarget, setRenameTarget] = useState(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [renameError, setRenameError] = useState(null);
+  const [renaming, setRenaming] = useState(false);
+  const [moveTargets, setMoveTargets] = useState(null);
+  const [moveDirectory, setMoveDirectory] = useState("");
+  const [moveError, setMoveError] = useState(null);
+  const [moving, setMoving] = useState(false);
+  const [movePublicLinks, setMovePublicLinks] = useState([]);
+  const [moveReassignLinks, setMoveReassignLinks] = useState(true);
+  const [moveFilesOnly, setMoveFilesOnly] = useState(false);
+  const [loadingMovePublicLinks, setLoadingMovePublicLinks] = useState(false);
+  const [reassignedPublicLinks, setReassignedPublicLinks] = useState([]);
+
+  const closeMediaPreview = useCallback(() => {
+    setMediaPreview(null);
+    setMediaPreviewError(null);
+  }, []);
+
+  const closeEntryMenu = useCallback(() => {
+    setOpenFileMenuKey(null);
+    setEntryMenuUpward(false);
+  }, []);
+
+  const resetRenameDialog = useCallback(() => {
+    setRenameTarget(null);
+    setRenameValue("");
+    setRenameError(null);
+  }, []);
+
+  const resetMoveDialog = useCallback(() => {
+    moveLinksRequestRef.current += 1;
+    setMoveTargets(null);
+    setMoveDirectory("");
+    setMoveError(null);
+    setMovePublicLinks([]);
+    setMoveReassignLinks(true);
+    setMoveFilesOnly(false);
+    setLoadingMovePublicLinks(false);
+  }, []);
 
   const targetOwnerLogin =
     isAdmin && selectedOwnerLogin && selectedOwnerLogin !== user.login ? selectedOwnerLogin : null;
@@ -88,6 +219,11 @@ const UserStorageModal = ({ close }) => {
   });
   const [uploadStorageFiles] = useMutation(uploadUserStorageFilesMutation);
   const [deleteStorageFiles] = useMutation(deleteUserStorageFilesMutation);
+  const [renameStorageEntry] = useMutation(renameUserStorageEntryMutation);
+  const [moveStorageEntries] = useMutation(moveUserStorageEntriesMutation);
+  const [loadMovePublicLinks] = useLazyQuery(queryUserStoragePublicLinks, {
+    fetchPolicy: "network-only"
+  });
   const [createStoragePublicLink] = useMutation(createUserStoragePublicLinkMutation);
 
   const storageOwnerLogins = useMemo(() => {
@@ -115,12 +251,25 @@ const UserStorageModal = ({ close }) => {
     setConfirmationText("");
     setPublicLink(null);
     setErrorMessage(null);
-    setOpenFileMenuKey(null);
-  }, []);
+    closeEntryMenu();
+    setHeaderMenuOpen(false);
+    setBrowseMenuOpen(false);
+    closeMediaPreview();
+    resetRenameDialog();
+    setRenaming(false);
+    resetMoveDialog();
+    setMoving(false);
+    setReassignedPublicLinks([]);
+  }, [closeEntryMenu, closeMediaPreview, resetMoveDialog, resetRenameDialog]);
 
   const files = useMemo(
     () => (data?.user_storage || []).filter(file => getBaseName(file.name) !== ".empty"),
     [data]
+  );
+
+  const folderNames = useMemo(
+    () => files.filter(entry => entry.is_dir).map(entry => entry.name),
+    [files]
   );
 
   const fileCount = useMemo(() => files.filter(entry => !entry.is_dir).length, [files]);
@@ -135,43 +284,6 @@ const UserStorageModal = ({ close }) => {
     setSelectedKeys(prev => prev.filter(key => keys.has(key)));
     setExpandedFolders(prev => prev.filter(name => files.some(entry => entry.is_dir && entry.name === name)));
   }, [files]);
-
-  useEffect(() => {
-    const area = stacksAreaRef.current;
-
-    if (!area) {
-      return undefined;
-    }
-
-    const updateStackTiles = () => {
-      const { width, height } = area.getBoundingClientRect();
-
-      if (width <= 0 || height <= 0) {
-        setStackTiles({ count: 0, itemHeight: 0 });
-        return;
-      }
-
-      const naturalTileWidth = height * BOOK_STACKS_TILE_ASPECT;
-      const count = Math.floor(width / naturalTileWidth);
-
-      if (count >= 1) {
-        setStackTiles({ count, itemHeight: height });
-      } else {
-        setStackTiles({ count: 1, itemHeight: Math.min(height, width / BOOK_STACKS_TILE_ASPECT) });
-      }
-    };
-
-    updateStackTiles();
-
-    if (typeof ResizeObserver !== "undefined") {
-      const observer = new ResizeObserver(updateStackTiles);
-      observer.observe(area);
-      return () => observer.disconnect();
-    }
-
-    window.addEventListener("resize", updateStackTiles);
-    return () => window.removeEventListener("resize", updateStackTiles);
-  }, [targetOwnerLogin]);
 
   useEffect(() => {
     const element = ownerSelectorRef.current;
@@ -277,6 +389,24 @@ const UserStorageModal = ({ close }) => {
     [files, selectedKeys]
   );
 
+  const topLevelSelectedEntries = useMemo(
+    () =>
+      selectedEntries.filter(entry => {
+        let parentName = getParentName(entry.name);
+
+        while (parentName) {
+          const parentEntry = entriesByName.get(parentName);
+          if (parentEntry && parentEntry.is_dir && selectedKeys.includes(entryKey(parentEntry))) {
+            return false;
+          }
+          parentName = getParentName(parentName);
+        }
+
+        return true;
+      }),
+    [entriesByName, selectedEntries, selectedKeys]
+  );
+
   const isEntryChecked = useCallback(
     entry => {
       const key = entryKey(entry);
@@ -365,6 +495,13 @@ const UserStorageModal = ({ close }) => {
       prev.includes(folderName) ? prev.filter(name => name !== folderName) : [...prev, folderName]
     );
   }, []);
+
+  const allFoldersExpanded =
+    folderNames.length > 0 && folderNames.every(name => expandedFolders.includes(name));
+
+  const toggleAllFolders = useCallback(() => {
+    setExpandedFolders(allFoldersExpanded ? [] : folderNames);
+  }, [allFoldersExpanded, folderNames]);
 
   const allSelected = files.length > 0 && files.every(entry => selectedKeys.includes(entryKey(entry)));
 
@@ -458,6 +595,23 @@ const UserStorageModal = ({ close }) => {
     }
   }, [getTranslation, isOwnStorage, refetch, uploadFiles, uploadStorageFiles]);
 
+  const openFilePicker = useCallback(kind => {
+    const input = kind === "files" ? fileInputRef.current : folderInputRef.current;
+
+    if (!input) {
+      return;
+    }
+
+    input.value = "";
+    input.click();
+  }, []);
+
+  const onUploadFilesPicked = useCallback(event => {
+    setUploadFiles(Array.from(event.target.files || []));
+    setShowAllUploadFiles(false);
+    event.target.value = "";
+  }, []);
+
   const downloadOne = useCallback(
     async (name, isDir = false) => {
       setDownloadingNames(prev => (prev.includes(name) ? prev : [...prev, name]));
@@ -465,7 +619,11 @@ const UserStorageModal = ({ close }) => {
       try {
         const downloadedFile = await downloadUserStorageFile(name, {
           fallbackErrorMessage: getTranslation("Download failed"),
-          ownerLogin: targetOwnerLogin
+          ownerLogin: targetOwnerLogin,
+          // Firefox opens PDFs (and other internally handled types) in a new tab
+          // despite the download attribute when the type is octet-stream/pdf.
+          // A non-renderable download MIME type forces saving the file.
+          mimeType: "application/x-download"
         });
         const objectUrl = URL.createObjectURL(downloadedFile);
         const link = document.createElement("a");
@@ -475,9 +633,11 @@ const UserStorageModal = ({ close }) => {
         link.download = isDir ? `${baseName}.zip` : baseName;
         document.body.appendChild(link);
         link.click();
-        link.remove();
 
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+        setTimeout(() => {
+          link.remove();
+          URL.revokeObjectURL(objectUrl);
+        }, 10000);
 
         return true;
       } catch (e) {
@@ -493,28 +653,179 @@ const UserStorageModal = ({ close }) => {
   const onDownloadSelected = useCallback(async () => {
     setErrorMessage(null);
 
-    const topLevelSelected = selectedEntries.filter(entry => {
-      let parentName = getParentName(entry.name);
-
-      while (parentName) {
-        const parentEntry = entriesByName.get(parentName);
-        if (parentEntry && parentEntry.is_dir && selectedKeys.includes(entryKey(parentEntry))) {
-          return false;
-        }
-        parentName = getParentName(parentName);
-      }
-
-      return true;
-    });
-
-    for (const entry of topLevelSelected) {
+    for (const entry of topLevelSelectedEntries) {
       await downloadOne(entry.name, Boolean(entry.is_dir));
     }
-  }, [downloadOne, entriesByName, selectedEntries, selectedKeys]);
+  }, [downloadOne, topLevelSelectedEntries]);
+
+  const closeMoveDialog = useCallback(() => {
+    if (moving) {
+      return;
+    }
+
+    resetMoveDialog();
+  }, [moving, resetMoveDialog]);
+
+  const startMoveSelected = useCallback(() => {
+    if (!isOwnStorage || topLevelSelectedEntries.length === 0) {
+      return;
+    }
+
+    setErrorMessage(null);
+    setMoveTargets(topLevelSelectedEntries);
+    setMoveDirectory(getCommonParentDirectory(topLevelSelectedEntries));
+    setMoveError(null);
+    setMovePublicLinks([]);
+    setMoveReassignLinks(true);
+    setMoveFilesOnly(false);
+
+    const requestId = ++moveLinksRequestRef.current;
+    setLoadingMovePublicLinks(true);
+
+    loadMovePublicLinks()
+      .then(result => {
+        if (requestId !== moveLinksRequestRef.current) {
+          return;
+        }
+
+        const links = (result.data?.user_storage_public_links || []).map(link => ({
+          ...link,
+          link: buildUserStoragePublicLink(link.link)
+        }));
+        const affected = getAffectedPublicLinks(links, topLevelSelectedEntries);
+        setMovePublicLinks(affected);
+        setMoveReassignLinks(affected.length > 0);
+      })
+      .catch(() => {
+        if (requestId !== moveLinksRequestRef.current) {
+          return;
+        }
+
+        setMovePublicLinks([]);
+        setMoveReassignLinks(false);
+      })
+      .finally(() => {
+        if (requestId === moveLinksRequestRef.current) {
+          setLoadingMovePublicLinks(false);
+        }
+      });
+  }, [isOwnStorage, loadMovePublicLinks, topLevelSelectedEntries]);
+
+  const moveEntries = useMemo(() => {
+    if (!moveTargets) {
+      return [];
+    }
+
+    if (!moveFilesOnly) {
+      return moveTargets;
+    }
+
+    const entries = [];
+    const seen = new Set();
+
+    moveTargets.forEach(entry => {
+      if (!entry.is_dir) {
+        if (!seen.has(entry.name)) {
+          seen.add(entry.name);
+          entries.push(entry);
+        }
+        return;
+      }
+
+      const prefix = `${entry.name}/`;
+      files.forEach(file => {
+        if (!file.is_dir && file.name.startsWith(prefix) && !seen.has(file.name)) {
+          seen.add(file.name);
+          entries.push(file);
+        }
+      });
+    });
+
+    return entries.sort((first, second) => first.name.localeCompare(second.name));
+  }, [files, moveFilesOnly, moveTargets]);
+
+  const submitMove = useCallback(async () => {
+    if (!moveTargets || moveEntries.length === 0 || moving) {
+      return;
+    }
+
+    const targetDir = moveDirectory.trim().replace(/^\/+|\/+$/g, "");
+    const names = moveEntries.filter(entry => !entry.is_dir).map(entry => entry.name);
+    const directories = moveEntries.filter(entry => entry.is_dir).map(entry => entry.name);
+    const reassignPublicLinks = Boolean(moveReassignLinks && movePublicLinks.length > 0);
+
+    setMoving(true);
+    setMoveError(null);
+
+    try {
+      const result = await moveStorageEntries({
+        variables: { names, directories, targetDir, reassignPublicLinks }
+      });
+      const payload = result.data?.move_user_storage_entries;
+
+      if (!payload?.triumph) {
+        throw new Error(payload?.message || getTranslation("Move failed"));
+      }
+
+      window.logger.suc(getTranslation("Move successful"));
+
+      const reassignedLinks = (payload.reassigned_links || []).map(link => ({
+        ...link,
+        link: buildUserStoragePublicLink(link.link)
+      }));
+      if (reassignedLinks.length > 0) {
+        setReassignedPublicLinks(reassignedLinks);
+      }
+
+      if (reassignPublicLinks && publicLink) {
+        const reassignedMatch = reassignedLinks.find(link => link.link === publicLink.url);
+        if (reassignedMatch) {
+          setPublicLink({ ...publicLink, name: reassignedMatch.name });
+        }
+      }
+
+      if (!reassignPublicLinks && publicLink && isNameInEntries(publicLink.name, moveEntries)) {
+        setPublicLink(null);
+      }
+
+      if (mediaPreview && isNameInEntries(mediaPreview.name, moveEntries)) {
+        closeMediaPreview();
+      }
+
+      resetMoveDialog();
+
+      await refetch();
+    } catch (e) {
+      setMoveError(getGraphQLErrorMessage(e) || getTranslation("Move failed"));
+    } finally {
+      setMoving(false);
+    }
+  }, [
+    closeMediaPreview,
+    getTranslation,
+    mediaPreview,
+    moveDirectory,
+    moveEntries,
+    movePublicLinks,
+    moveReassignLinks,
+    moveStorageEntries,
+    moveTargets,
+    moving,
+    publicLink,
+    refetch,
+    resetMoveDialog
+  ]);
 
   const onCreatePublicLink = useCallback(
     async entry => {
       if (!entry || entry.is_dir || creatingLinkName) {
+        return;
+      }
+
+      if (publicLink && publicLink.name === entry.name) {
+        if (await copyTextToClipboard(publicLink.url)) {
+          window.logger.suc(getTranslation("Public link copied to clipboard"));
+        }
         return;
       }
 
@@ -543,7 +854,7 @@ const UserStorageModal = ({ close }) => {
         setCreatingLinkName(null);
       }
     },
-    [createStoragePublicLink, creatingLinkName, getTranslation, targetOwnerLogin]
+    [createStoragePublicLink, creatingLinkName, getTranslation, publicLink, targetOwnerLogin]
   );
 
   const onCopyPublicLink = useCallback(async () => {
@@ -563,6 +874,15 @@ const UserStorageModal = ({ close }) => {
       }
 
       setErrorMessage(null);
+
+      const mediaKind = getMediaKind(entry.name);
+
+      if (mediaKind) {
+        setMediaPreviewError(null);
+        setMediaPreview({ name: entry.name, kind: mediaKind });
+        return;
+      }
+
       const url = getUserStorageFileUrl(entry.name, {
         ownerLogin: targetOwnerLogin,
         inline: true
@@ -572,20 +892,116 @@ const UserStorageModal = ({ close }) => {
     [targetOwnerLogin]
   );
 
+  const openRenameDialog = useCallback(entry => {
+    if (!entry) {
+      return;
+    }
+
+    setRenameTarget(entry);
+    setRenameValue(getBaseName(entry.name));
+    setRenameError(null);
+  }, []);
+
+  const closeRenameDialog = useCallback(() => {
+    if (renaming) {
+      return;
+    }
+
+    resetRenameDialog();
+  }, [renaming, resetRenameDialog]);
+
+  const submitRename = useCallback(async () => {
+    if (!renameTarget || renaming) {
+      return;
+    }
+
+    const trimmedValue = renameValue.trim();
+
+    if (!trimmedValue || trimmedValue === getBaseName(renameTarget.name)) {
+      return;
+    }
+
+    const parentName = getParentName(renameTarget.name);
+    const newName = parentName ? `${parentName}/${trimmedValue}` : trimmedValue;
+
+    setRenaming(true);
+    setRenameError(null);
+
+    try {
+      const result = await renameStorageEntry({
+        variables: {
+          name: renameTarget.name,
+          newName,
+          isDir: Boolean(renameTarget.is_dir)
+        }
+      });
+      const payload = result.data?.rename_user_storage_entry;
+
+      if (!payload?.triumph) {
+        throw new Error(payload?.message || getTranslation("Rename failed"));
+      }
+
+      window.logger.suc(getTranslation("Rename successful"));
+
+      if (publicLink) {
+        if (renameTarget.is_dir && publicLink.name.startsWith(`${renameTarget.name}/`)) {
+          setPublicLink({
+            ...publicLink,
+            name: `${newName}${publicLink.name.slice(renameTarget.name.length)}`
+          });
+        } else if (!renameTarget.is_dir && publicLink.name === renameTarget.name) {
+          setPublicLink({ ...publicLink, name: newName });
+        }
+      }
+
+      if (mediaPreview && mediaPreview.name === renameTarget.name) {
+        closeMediaPreview();
+      }
+
+      resetRenameDialog();
+
+      await refetch();
+    } catch (e) {
+      setRenameError(getGraphQLErrorMessage(e) || getTranslation("Rename failed"));
+    } finally {
+      setRenaming(false);
+    }
+  }, [
+    closeMediaPreview,
+    getTranslation,
+    mediaPreview,
+    publicLink,
+    refetch,
+    renameStorageEntry,
+    renameTarget,
+    renameValue,
+    renaming,
+    resetRenameDialog
+  ]);
+
   const onFileMenuAction = useCallback(
     async (entry, action) => {
       setOpenFileMenuKey(null);
 
       if (action === "open") {
         openFileInBrowser(entry);
+      } else if (action === "rename") {
+        openRenameDialog(entry);
       } else if (action === "create-public-link") {
         await onCreatePublicLink(entry);
-      } else if (action === "download") {
-        setErrorMessage(null);
-        await downloadOne(entry.name, false);
       }
     },
-    [downloadOne, onCreatePublicLink, openFileInBrowser]
+    [onCreatePublicLink, openFileInBrowser, openRenameDialog]
+  );
+
+  const onEntryMenuItemClick = useCallback(
+    (event, entry, action) => {
+      event.preventDefault();
+      event.stopPropagation();
+      closeEntryMenu();
+      onFileMenuAction(entry, action);
+    },
+    [closeEntryMenu, onFileMenuAction]
   );
 
   const startDelete = useCallback(() => {
@@ -604,12 +1020,18 @@ const UserStorageModal = ({ close }) => {
   }, [countFilesForEntries, isOwnStorage, selectedEntries]);
 
   const cancelDelete = useCallback(() => {
+    if (deleting) {
+      return;
+    }
+
     setDeleteTargets(null);
     setConfirmationText("");
-  }, []);
+  }, [deleting]);
 
   const expectedConfirmation = deleteTargets
-    ? `I agree to delete ${deleteTargets.fileCount} ${deleteTargets.fileCount === 1 ? "file" : "files"}`
+    ? `${getTranslation("I agree to delete")} ${deleteTargets.fileCount} ${getTranslation(
+        deleteTargets.fileCount === 1 ? "file" : "files"
+      )}`
     : "";
 
   const confirmDelete = useCallback(async () => {
@@ -633,7 +1055,7 @@ const UserStorageModal = ({ close }) => {
         throw new Error(payload?.message || getTranslation("Remove failed"));
       }
 
-      window.logger.suc(payload.message || getTranslation("Remove successful"));
+      window.logger.suc(getTranslation("Remove successful"));
 
       const deletedSet = new Set(deleteTargets.entryKeys);
       setSelectedKeys(prev => prev.filter(key => !deletedSet.has(key)));
@@ -648,6 +1070,66 @@ const UserStorageModal = ({ close }) => {
     }
   }, [confirmationText, deleteStorageFiles, deleteTargets, expectedConfirmation, getTranslation, refetch]);
 
+  const onHeaderMenuItemClick = useCallback(
+    (event, action) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setHeaderMenuOpen(false);
+
+      if (action === "toggle-all") {
+        toggleAll();
+      } else if (action === "download-selected") {
+        onDownloadSelected();
+      } else if (action === "move-selected") {
+        startMoveSelected();
+      } else if (action === "remove-selected") {
+        startDelete();
+      }
+    },
+    [onDownloadSelected, startDelete, startMoveSelected, toggleAll]
+  );
+
+  const onMediaPreviewError = useCallback(() => {
+    setMediaPreviewError(`${getTranslation("Cannot play this file in the browser")}.`);
+  }, [getTranslation]);
+
+  const getEntryMenuProps = entry => ({
+    icon: null,
+    className: "lingvo-dropdown-inline",
+    open: openFileMenuKey === entryKey(entry),
+    upward: openFileMenuKey === entryKey(entry) ? entryMenuUpward : false,
+    onOpen: event => {
+      const targetElement = event?.currentTarget || event?.target;
+      const dropdownElement = targetElement?.closest?.(".dropdown");
+      const itemCount = entry.is_dir
+        ? 1
+        : isOwnStorage
+          ? 3
+          : 2;
+      // Item height (38px) + 3px gap + 18px menu padding + 4px menu margin.
+      const menuHeight = itemCount * 41 + 19;
+      setEntryMenuUpward(getDropdownUpward(dropdownElement, menuHeight));
+      setOpenFileMenuKey(entryKey(entry));
+    },
+    onClose: closeEntryMenu,
+    selectOnBlur: false,
+    pointing: true
+  });
+
+  const selectionDisabled = deleteTargets !== null || deleting;
+  const selectedActionsDisabled =
+    selectedEntries.length === 0 ||
+    uploading ||
+    deleting ||
+    downloadingNames.length > 0 ||
+    deleteTargets !== null;
+
+  const renderCancelButton = (disabled, onClick) => (
+    <Button className="lingvo-button-basic-black" disabled={disabled} onClick={onClick}>
+      {getTranslation("Cancel")}
+    </Button>
+  );
+
   const storageOwnerDropdown = (
     <Dropdown
       selection
@@ -660,15 +1142,38 @@ const UserStorageModal = ({ close }) => {
     />
   );
 
-  const alignOrangeWithOwnerSelector =
-    isAdmin && !targetOwnerLogin && ownerSelectorWidth > 0;
+  const alignOrangeWithOwnerSelector = isAdmin && ownerSelectorWidth > 0;
+
+  const filesFoldersSummary =
+    !loading && !error
+      ? `${getTranslation("Files")}: ${fileCount}, ${getTranslation("Folders")}: ${folderCount}`
+      : null;
+
+  const mediaPreviewUrl = mediaPreview
+    ? getUserStorageFileUrl(mediaPreview.name, {
+        ownerLogin: targetOwnerLogin,
+        inline: true
+      })
+    : null;
 
   return (
+    <>
     <Modal open className="lingvo-modal2" closeIcon onClose={close} size="large" dimmer="blurring">
       <Modal.Header>
-        {targetOwnerLogin
-          ? `${getTranslation("User storage")}: ${targetOwnerLogin} (${getTranslation("Read-only")})`
-          : getTranslation("My storage")}
+        <span style={{ display: "inline-flex", alignItems: "center", gap: "0.5em" }}>
+          <img
+            src={windowIcon}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            style={{ height: "1.4em", width: "auto", display: "block", userSelect: "none" }}
+          />
+          <span>
+            {targetOwnerLogin
+              ? `${getTranslation("User storage")}: ${targetOwnerLogin} (${getTranslation("Read-only")})`
+              : getTranslation("My storage")}
+          </span>
+        </span>
       </Modal.Header>
       <Modal.Content scrolling style={{ minHeight: "520px" }}>
         {errorMessage && (
@@ -713,104 +1218,60 @@ const UserStorageModal = ({ close }) => {
           </Message>
         )}
 
-        {deleteTargets && (
-          <Segment color="red">
-            <p>
-              {getTranslation("To confirm deletion, type")}{" "}
-              <Label basic color="red">
-                {expectedConfirmation}
-              </Label>
-            </p>
-            <Input
-              fluid
-              autoFocus
-              value={confirmationText}
-              placeholder={expectedConfirmation}
-              onChange={event => setConfirmationText(event.target.value)}
-              onKeyDown={event => {
-                if (event.key === "Enter" && confirmationText === expectedConfirmation && !deleting) {
-                  event.preventDefault();
-                  confirmDelete();
-                }
-              }}
-              style={{ marginBottom: "0.75em" }}
-              disabled={deleting}
-            />
-            <Button
-              negative
-              content={getTranslation("Delete")}
-              disabled={confirmationText !== expectedConfirmation || deleting}
-              loading={deleting}
-              onClick={confirmDelete}
-            />
-            <Button content={getTranslation("Cancel")} disabled={deleting} onClick={cancelDelete} />
-          </Segment>
+        {reassignedPublicLinks.length > 0 && (
+          <Message positive onDismiss={() => setReassignedPublicLinks([])}>
+            <Message.Header>{getTranslation("Public links reassigned")}</Message.Header>
+            <div style={{ marginTop: "0.5em" }}>{renderPublicLinkRows(reassignedPublicLinks)}</div>
+          </Message>
         )}
 
         {targetOwnerLogin ? (
-          <div
-            style={{
-              marginBottom: "1em",
-              display: "flex",
-              alignItems: "center",
-              gap: "1em",
-              flexWrap: "nowrap"
-            }}
-          >
-            <span style={{ whiteSpace: "nowrap" }}>
-              {`${getTranslation("User")}:`}
-            </span>
-            {storageOwnerDropdown}
-            <Button
-              basic
-              icon="download"
-              content={`${getTranslation("Download selected")} (${selectedEntries.length})`}
-              disabled={
-                selectedEntries.length === 0 ||
-                uploading ||
-                deleting ||
-                downloadingNames.length > 0 ||
-                deleteTargets !== null
-              }
-              onClick={onDownloadSelected}
-              style={{ marginLeft: "auto", whiteSpace: "nowrap" }}
-            />
-          </div>
+          <>
+            {filesFoldersSummary && (
+              <div
+                style={{
+                  textAlign: "right",
+                  fontStyle: "italic",
+                  marginBottom: "0.75em",
+                  marginRight: "0.75em"
+                }}
+              >
+                {filesFoldersSummary}
+              </div>
+            )}
+            <div
+              style={{
+                marginBottom: "1em",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "flex-end",
+                gap: "1em",
+                flexWrap: "nowrap"
+              }}
+            >
+              <span style={{ whiteSpace: "nowrap" }}>
+                {`${getTranslation("User")}:`}
+              </span>
+              {storageOwnerDropdown}
+            </div>
+          </>
         ) : (
           <div
             style={{
               marginBottom: "1em",
               display: "flex",
-              alignItems: "flex-start",
+              alignItems: "stretch",
               justifyContent: "space-between"
             }}
           >
             <div
               style={{
-                flex: "0 1 auto",
                 maxWidth: "100%",
                 minWidth: 0,
-                marginRight: "0.5em",
                 display: "flex",
                 flexDirection: "column"
               }}
             >
-              {isAdmin && !targetOwnerLogin && (
-                <div
-                  ref={ownerSelectorRef}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    alignSelf: "flex-start",
-                    gap: "0.75em",
-                    maxWidth: "100%",
-                    marginBottom: "1em"
-                  }}
-                >
-                  <span>{`${getTranslation("User")}:`}</span>
-                  {storageOwnerDropdown}
-                </div>
-              )}
               <div
                 style={{
                   flex: "0 1 auto",
@@ -827,7 +1288,7 @@ const UserStorageModal = ({ close }) => {
               <div style={{ width: alignOrangeWithOwnerSelector ? "100%" : "320px", maxWidth: "100%" }}>
                 {uploadFiles.length === 0 && (
                   <div style={{ marginBottom: "0.5em", color: "#999999" }}>
-                    {isOwnStorage ? getTranslation("No file selected") : getTranslation("Read-only")}
+                    {getTranslation("No file selected")}
                   </div>
                 )}
                 {uploadFiles.length > 0 && (
@@ -860,22 +1321,11 @@ const UserStorageModal = ({ close }) => {
                   }}
                 >
                   <Dropdown
-                    disabled={!isOwnStorage || uploading || deleting}
-                    icon={{
-                      name: "dropdown",
-                      style: {
-                        color: "#767676",
-                        position: "absolute",
-                        right: "0.75em",
-                        top: "50%",
-                        margin: 0,
-                        transform: "translateY(-50%)"
-                      }
-                    }}
+                    icon={null}
                     trigger={
                       <Button
                         content={`${getTranslation("Browse")}...`}
-                        disabled={!isOwnStorage || uploading || deleting}
+                        disabled={uploading || deleting}
                         style={{
                           display: "block",
                           width: "100%",
@@ -885,147 +1335,108 @@ const UserStorageModal = ({ close }) => {
                         }}
                       />
                     }
-                    options={[
-                      { key: "files", text: getTranslation("Browse files"), value: "files" },
-                      { key: "folder", text: getTranslation("Browse folder"), value: "folder" }
-                    ]}
-                    onChange={(_event, dropdownData) => {
-                      if (dropdownData.value === "files") {
-                        fileInputRef.current?.click();
-                      } else if (dropdownData.value === "folder") {
-                        folderInputRef.current?.click();
-                      }
-                    }}
+                    disabled={uploading || deleting}
+                    open={browseMenuOpen}
+                    onOpen={() => setBrowseMenuOpen(true)}
+                    onClose={() => setBrowseMenuOpen(false)}
+                    selectOnBlur={false}
+                    pointing
                     style={{ minWidth: 0 }}
-                  />
+                  >
+                    <Dropdown.Menu>
+                      <Dropdown.Item
+                        value="files"
+                        text={getTranslation("Browse files")}
+                        onClick={event => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          setBrowseMenuOpen(false);
+                          openFilePicker("files");
+                        }}
+                      />
+                      <Dropdown.Item
+                        value="folder"
+                        text={getTranslation("Browse folder")}
+                        onClick={event => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          setBrowseMenuOpen(false);
+                          openFilePicker("folder");
+                        }}
+                      />
+                    </Dropdown.Menu>
+                  </Dropdown>
                   <Button
                     color="green"
-                    content={getTranslation("Upload")}
-                    disabled={!isOwnStorage || uploadFiles.length === 0 || uploading || deleting}
-                    loading={uploading}
+                    content={
+                      uploading && uploadProgress
+                        ? `${getTranslation("Uploading")} ${uploadProgress.uploaded}/${uploadProgress.total}`
+                        : getTranslation("Upload")
+                    }
+                    disabled={uploadFiles.length === 0 || uploading || deleting}
                     onClick={onUpload}
-                    style={{ margin: 0 }}
+                    style={{ margin: 0, whiteSpace: "nowrap" }}
                   />
                 </div>
-                {uploading && uploadProgress && (
-                  <div
-                    style={{
-                      marginTop: "0.5em",
-                      width: "100%",
-                      fontSize: "0.9em",
-                      color: "#767676",
-                      textAlign: "center"
-                    }}
-                  >
-                    {`${getTranslation("Uploading")}... ${uploadProgress.uploaded} / ${uploadProgress.total}`}
-                  </div>
-                )}
                 <input
                   ref={fileInputRef}
                   type="file"
                   multiple
-                  disabled={!isOwnStorage}
                   style={{ display: "none" }}
-                  onChange={event => {
-                    setUploadFiles(Array.from(event.target.files || []));
-                    setShowAllUploadFiles(false);
-                  }}
+                  onChange={onUploadFilesPicked}
                 />
                 <input
                   ref={folderInputRef}
                   type="file"
                   multiple
                   webkitdirectory=""
-                  disabled={!isOwnStorage}
                   style={{ display: "none" }}
-                  onChange={event => {
-                    setUploadFiles(Array.from(event.target.files || []));
-                    setShowAllUploadFiles(false);
-                  }}
+                  onChange={onUploadFilesPicked}
                 />
               </div>
             </div>
             </div>
-            <div
-              ref={stacksAreaRef}
-              aria-hidden="true"
-              style={{
-                flex: "1 1 auto",
-                alignSelf: "stretch",
-                minWidth: 0,
-                margin: "0 0.75em",
-                position: "relative",
-                overflow: "hidden"
-              }}
-            >
+            {(isAdmin || filesFoldersSummary) && (
               <div
                 style={{
-                  position: "absolute",
-                  top: 0,
-                  right: 0,
-                  bottom: 0,
-                  left: 0,
                   display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-around"
+                  flexDirection: "column",
+                  alignItems: "flex-end",
+                  justifyContent: "flex-end",
+                  marginLeft: "0.5em",
+                  flexShrink: 0,
+                  maxWidth: "100%"
                 }}
               >
-                {stackTiles.count > 0 &&
-                  Array.from({ length: stackTiles.count }).map((_, index) => (
-                    <img
-                      key={index}
-                      src={tableBackground}
-                      alt=""
-                      draggable={false}
-                      style={{
-                        flex: "0 0 auto",
-                        width: `${stackTiles.itemHeight * BOOK_STACKS_TILE_ASPECT}px`,
-                        height: `${stackTiles.itemHeight}px`,
-                        display: "block",
-                        userSelect: "none"
-                      }}
-                    />
-                  ))}
+                {filesFoldersSummary && (
+                  <div
+                    style={{
+                      textAlign: "right",
+                      fontStyle: "italic",
+                      marginBottom: isAdmin ? "0.75em" : 0,
+                      marginRight: "0.75em",
+                      whiteSpace: "nowrap"
+                    }}
+                  >
+                    {filesFoldersSummary}
+                  </div>
+                )}
+                {isAdmin && (
+                  <div
+                    ref={ownerSelectorRef}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.75em",
+                      maxWidth: "100%"
+                    }}
+                  >
+                    <span>{`${getTranslation("User")}:`}</span>
+                    {storageOwnerDropdown}
+                  </div>
+                )}
               </div>
-            </div>
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                flexShrink: 0,
-                marginLeft: "0.5em"
-              }}
-            >
-              <Button
-                negative
-                icon="trash"
-                content={`${getTranslation("Delete selected")} (${selectedEntries.length})`}
-                disabled={
-                  !isOwnStorage ||
-                  selectedEntries.length === 0 ||
-                  uploading ||
-                  deleting ||
-                  downloadingNames.length > 0 ||
-                  deleteTargets !== null
-                }
-                onClick={startDelete}
-                style={{ marginBottom: "1em", whiteSpace: "nowrap" }}
-              />
-              <Button
-                basic
-                icon="download"
-                content={`${getTranslation("Download selected")} (${selectedEntries.length})`}
-                disabled={
-                  selectedEntries.length === 0 ||
-                  uploading ||
-                  deleting ||
-                  downloadingNames.length > 0 ||
-                  deleteTargets !== null
-                }
-                onClick={onDownloadSelected}
-                style={{ whiteSpace: "nowrap" }}
-              />
-            </div>
+            )}
           </div>
         )}
 
@@ -1035,18 +1446,73 @@ const UserStorageModal = ({ close }) => {
         )}
         {!loading && !error && files.length === 0 && <Message info>{getTranslation("No files")}</Message>}
         {!loading && !error && files.length > 0 && (
-          <Table celled compact>
+          <Table celled compact className="user-storage-table">
             <Table.Header>
               <Table.Row>
                 <Table.HeaderCell collapsing style={CONTENT_COLUMN_CELL_STYLE}>
-                  <Checkbox
-                    checked={allSelected}
-                    indeterminate={selectedKeys.length > 0 && !allSelected}
-                    onChange={toggleAll}
-                    disabled={deleteTargets !== null || deleting}
-                  />
+                  <Dropdown
+                    icon={null}
+                    className="lingvo-dropdown-inline"
+                    trigger={
+                      <Button
+                        type="button"
+                        size="small"
+                        icon="bars"
+                        className="user-storage-actions-button"
+                        title={getTranslation("Actions")}
+                        aria-label={getTranslation("Actions")}
+                      />
+                    }
+                    open={headerMenuOpen}
+                    onOpen={() => setHeaderMenuOpen(true)}
+                    onClose={() => setHeaderMenuOpen(false)}
+                    selectOnBlur={false}
+                    pointing
+                  >
+                    <Dropdown.Menu>
+                      <Dropdown.Item
+                        value="toggle-all"
+                        text={getTranslation("Select/deselect all")}
+                        disabled={selectionDisabled}
+                        onClick={event => onHeaderMenuItemClick(event, "toggle-all")}
+                      />
+                      <Dropdown.Item
+                        value="download-selected"
+                        text={`${getTranslation("Download selected")} (${selectedEntries.length})`}
+                        disabled={selectedActionsDisabled}
+                        onClick={event => onHeaderMenuItemClick(event, "download-selected")}
+                      />
+                      <Dropdown.Item
+                        value="move-selected"
+                        text={`${getTranslation("Move selected")} (${selectedEntries.length})`}
+                        disabled={!isOwnStorage || selectedActionsDisabled || moving}
+                        onClick={event => onHeaderMenuItemClick(event, "move-selected")}
+                      />
+                      <Dropdown.Item
+                        value="remove-selected"
+                        text={`${getTranslation("Remove selected")} (${selectedEntries.length})`}
+                        disabled={!isOwnStorage || selectedActionsDisabled}
+                        onClick={event => onHeaderMenuItemClick(event, "remove-selected")}
+                      />
+                    </Dropdown.Menu>
+                  </Dropdown>
                 </Table.HeaderCell>
-                <Table.HeaderCell>{getTranslation("Name")}</Table.HeaderCell>
+                <Table.HeaderCell>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: "0.5em" }}>
+                    <Button
+                      type="button"
+                      size="mini"
+                      icon={allFoldersExpanded ? "folder open" : "folder"}
+                      className="user-storage-folder-toggle-button"
+                      disabled={folderNames.length === 0}
+                      onClick={toggleAllFolders}
+                      title={getTranslation(allFoldersExpanded ? "Collapse all" : "Expand all")}
+                      aria-label={getTranslation(allFoldersExpanded ? "Collapse all" : "Expand all")}
+                      style={{ margin: 0 }}
+                    />
+                    <span>{getTranslation("Name")}</span>
+                  </span>
+                </Table.HeaderCell>
                 <Table.HeaderCell collapsing style={CONTENT_COLUMN_CELL_STYLE}>
                   {getTranslation("Size")}
                 </Table.HeaderCell>
@@ -1058,13 +1524,22 @@ const UserStorageModal = ({ close }) => {
             <Table.Body>
               {visibleEntries.map(({ entry, depth }) => (
                 <Table.Row key={entryKey(entry)}>
-                  <Table.Cell collapsing style={CONTENT_COLUMN_CELL_STYLE}>
-                    <Checkbox
-                      checked={isEntryChecked(entry)}
-                      indeterminate={isEntryIndeterminate(entry)}
-                      onChange={() => toggleEntry(entry)}
-                      disabled={deleteTargets !== null || deleting}
-                    />
+                  <Table.Cell
+                    collapsing
+                    style={{
+                      ...CONTENT_COLUMN_CELL_STYLE,
+                      verticalAlign: "middle"
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
+                      <Checkbox
+                        checked={isEntryChecked(entry)}
+                        indeterminate={isEntryIndeterminate(entry)}
+                        onChange={() => toggleEntry(entry)}
+                        disabled={selectionDisabled}
+                        style={{ margin: 0 }}
+                      />
+                    </div>
                   </Table.Cell>
                   <Table.Cell>
                     <span
@@ -1091,19 +1566,46 @@ const UserStorageModal = ({ close }) => {
                         />
                       )}
                       {entry.is_dir ? (
-                        <span
-                          style={{
-                            fontWeight: "bold",
-                            color: "blue"
-                          }}
-                          title={entry.name}
-                        >
-                          {getBaseName(entry.name)}
-                        </span>
+                        isOwnStorage ? (
+                          <Dropdown
+                            {...getEntryMenuProps(entry)}
+                            trigger={
+                              <span
+                                role="button"
+                                tabIndex={0}
+                                style={{
+                                  fontWeight: "bold",
+                                  color: "blue",
+                                  cursor: "pointer"
+                                }}
+                                title={entry.name}
+                              >
+                                {getBaseName(entry.name)}
+                              </span>
+                            }
+                          >
+                            <Dropdown.Menu>
+                              <Dropdown.Item
+                                value="rename"
+                                text={getTranslation("Rename")}
+                                onClick={event => onEntryMenuItemClick(event, entry, "rename")}
+                              />
+                            </Dropdown.Menu>
+                          </Dropdown>
+                        ) : (
+                          <span
+                            style={{
+                              fontWeight: "bold",
+                              color: "blue"
+                            }}
+                            title={entry.name}
+                          >
+                            {getBaseName(entry.name)}
+                          </span>
+                        )
                       ) : (
                         <Dropdown
-                          icon={null}
-                          className="lingvo-dropdown-inline"
+                          {...getEntryMenuProps(entry)}
                           trigger={
                             <span
                               role="button"
@@ -1112,7 +1614,6 @@ const UserStorageModal = ({ close }) => {
                                 fontStyle: depth > 0 ? "italic" : undefined,
                                 color: depth > 0 ? "green" : undefined,
                                 cursor: creatingLinkName === entry.name ? "progress" : "pointer",
-                                textDecoration: "underline",
                                 opacity: creatingLinkName === entry.name ? 0.6 : undefined
                               }}
                               title={entry.name}
@@ -1120,39 +1621,26 @@ const UserStorageModal = ({ close }) => {
                               {getBaseName(entry.name)}
                             </span>
                           }
-                          open={openFileMenuKey === entryKey(entry)}
-                          onOpen={() => setOpenFileMenuKey(entryKey(entry))}
-                          onClose={() => setOpenFileMenuKey(null)}
-                          selectOnBlur={false}
-                          pointing
                         >
                           <Dropdown.Menu>
                             <Dropdown.Item
                               value="open"
                               text={getTranslation("Open")}
-                              onClick={event => {
-                                event.preventDefault();
-                                event.stopPropagation();
-                                onFileMenuAction(entry, "open");
-                              }}
+                              onClick={event => onEntryMenuItemClick(event, entry, "open")}
                             />
+                            {isOwnStorage && (
+                              <Dropdown.Item
+                                value="rename"
+                                text={getTranslation("Rename")}
+                                onClick={event => onEntryMenuItemClick(event, entry, "rename")}
+                              />
+                            )}
                             <Dropdown.Item
                               value="create-public-link"
-                              text={getTranslation("Create public link")}
-                              onClick={event => {
-                                event.preventDefault();
-                                event.stopPropagation();
-                                onFileMenuAction(entry, "create-public-link");
-                              }}
-                            />
-                            <Dropdown.Item
-                              value="download"
-                              text={getTranslation("Download")}
-                              onClick={event => {
-                                event.preventDefault();
-                                event.stopPropagation();
-                                onFileMenuAction(entry, "download");
-                              }}
+                              text={getTranslation("Get public link")}
+                              onClick={event =>
+                                onEntryMenuItemClick(event, entry, "create-public-link")
+                              }
                             />
                           </Dropdown.Menu>
                         </Dropdown>
@@ -1170,13 +1658,229 @@ const UserStorageModal = ({ close }) => {
             </Table.Body>
           </Table>
         )}
-        {!loading && !error && files.length > 0 && (
-          <div style={{ textAlign: "right", fontStyle: "italic", marginTop: "0.5em" }}>
-            {`${getTranslation("Files")}: ${fileCount}, ${getTranslation("Folders")}: ${folderCount}`}
-          </div>
-        )}
       </Modal.Content>
     </Modal>
+    {mediaPreview && (
+      <Modal
+        open
+        className="lingvo-modal2"
+        closeIcon
+        onClose={closeMediaPreview}
+        size="large"
+        dimmer="blurring"
+      >
+        <Modal.Header>{getBaseName(mediaPreview.name)}</Modal.Header>
+        <Modal.Content>
+          {mediaPreviewError ? (
+            <Message negative>{mediaPreviewError}</Message>
+          ) : mediaPreview.kind === "audio" ? (
+            <audio
+              controls
+              autoPlay
+              src={mediaPreviewUrl}
+              style={{ width: "100%" }}
+              onError={onMediaPreviewError}
+            />
+          ) : (
+            <video
+              controls
+              autoPlay
+              playsInline
+              src={mediaPreviewUrl}
+              style={{ width: "100%", maxHeight: "70vh" }}
+              onError={onMediaPreviewError}
+            />
+          )}
+        </Modal.Content>
+        <Modal.Actions>
+          <Button
+            className="lingvo-button-violet"
+            icon="download"
+            content={getTranslation("Download")}
+            onClick={() => downloadOne(mediaPreview.name, false)}
+          />
+          <Button className="lingvo-button-basic-black" onClick={closeMediaPreview}>
+            {getTranslation("Close")}
+          </Button>
+        </Modal.Actions>
+      </Modal>
+    )}
+    {renameTarget && (
+      <Modal open {...SMALL_MODAL_PROPS} onClose={closeRenameDialog}>
+        <Modal.Header>{getTranslation("Rename")}</Modal.Header>
+        <Modal.Content>
+          <div style={{ marginBottom: "0.75em", color: "#767676", wordBreak: "break-all" }}>
+            {renameTarget.name}
+          </div>
+          {renameError && (
+            <Message negative onDismiss={() => setRenameError(null)}>
+              {renameError}
+            </Message>
+          )}
+          <Input
+            fluid
+            autoFocus
+            value={renameValue}
+            disabled={renaming}
+            placeholder={getTranslation("Name")}
+            onChange={event => setRenameValue(event.target.value)}
+            onKeyDown={event =>
+              handleDialogKeyDown(event, {
+                submit: submitRename,
+                cancel: closeRenameDialog
+              })
+            }
+          />
+        </Modal.Content>
+        <Modal.Actions>
+          <Button
+            className="lingvo-button-greenest"
+            loading={renaming}
+            disabled={
+              renaming ||
+              !renameValue.trim() ||
+              renameValue.trim() === getBaseName(renameTarget.name)
+            }
+            onClick={submitRename}
+          >
+            {getTranslation("Save")}
+          </Button>
+          {renderCancelButton(renaming, closeRenameDialog)}
+        </Modal.Actions>
+      </Modal>
+    )}
+    {moveTargets && (
+      <Modal open {...SMALL_MODAL_PROPS} onClose={closeMoveDialog}>
+        <Modal.Header>{getTranslation("Move selected")}</Modal.Header>
+        <Modal.Content>
+          {moveEntries.length > 0 ? (
+            <ul
+              style={{
+                margin: "0 0 0.75em",
+                paddingLeft: "1.25em",
+                maxHeight: "180px",
+                overflowY: "auto"
+              }}
+            >
+              {moveEntries.map(entry => (
+                <li key={entryKey(entry)} style={{ wordBreak: "break-all" }}>
+                  {entry.name}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Message info>{getTranslation("No files")}</Message>
+          )}
+          <div style={{ marginBottom: "0.75em" }}>
+            <Checkbox
+              toggle
+              checked={moveFilesOnly}
+              disabled={moving}
+              label={getTranslation("Files only")}
+              onChange={(_event, checkboxData) => setMoveFilesOnly(Boolean(checkboxData.checked))}
+            />
+          </div>
+          {loadingMovePublicLinks && (
+            <Loader active inline="centered" size="small" content={getTranslation("Loading")} />
+          )}
+          {!loadingMovePublicLinks && movePublicLinks.length > 0 && (
+            <Message warning>
+              <Message.Header>{`${getTranslation("Public links")}:`}</Message.Header>
+              <div style={{ marginTop: "0.5em" }}>{renderPublicLinkRows(movePublicLinks)}</div>
+              <div style={{ marginTop: "0.75em" }}>
+                <Checkbox
+                  toggle
+                  checked={moveReassignLinks}
+                  disabled={moving}
+                  label={getTranslation("Reassign public links to the new location")}
+                  onChange={(_event, checkboxData) =>
+                    setMoveReassignLinks(Boolean(checkboxData.checked))
+                  }
+                />
+              </div>
+            </Message>
+          )}
+          {moveError && (
+            <Message negative onDismiss={() => setMoveError(null)}>
+              {moveError}
+            </Message>
+          )}
+          <div style={{ marginBottom: "0.5em" }}>
+            {`${getTranslation("Destination folder")}:`}
+          </div>
+          <Input
+            fluid
+            autoFocus
+            value={moveDirectory}
+            disabled={moving}
+            placeholder={getTranslation("Destination folder")}
+            onChange={event => setMoveDirectory(event.target.value)}
+            onKeyDown={event =>
+              handleDialogKeyDown(event, {
+                submit: submitMove,
+                cancel: closeMoveDialog
+              })
+            }
+          />
+        </Modal.Content>
+        <Modal.Actions>
+          <Button
+            className="lingvo-button-greenest"
+            loading={moving}
+            disabled={moving || loadingMovePublicLinks || moveEntries.length === 0}
+            onClick={submitMove}
+          >
+            {getTranslation("Move")}
+          </Button>
+          {renderCancelButton(moving, closeMoveDialog)}
+        </Modal.Actions>
+      </Modal>
+    )}
+    {deleteTargets && (
+      <Modal open {...SMALL_MODAL_PROPS} onClose={cancelDelete}>
+        <Modal.Header>{getTranslation("Remove selected")}</Modal.Header>
+        <Modal.Content>
+          {errorMessage && (
+            <Message negative onDismiss={() => setErrorMessage(null)}>
+              {errorMessage}
+            </Message>
+          )}
+          <p>
+            {getTranslation("To confirm deletion, type")}{" "}
+            <Label basic color="red">
+              {expectedConfirmation}
+            </Label>
+          </p>
+          <Input
+            fluid
+            autoFocus
+            value={confirmationText}
+            placeholder={expectedConfirmation}
+            onChange={event => setConfirmationText(event.target.value)}
+            onKeyDown={event =>
+              handleDialogKeyDown(event, {
+                submit: confirmDelete,
+                cancel: cancelDelete,
+                submitDisabled: confirmationText !== expectedConfirmation || deleting
+              })
+            }
+            style={{ marginBottom: "0.75em" }}
+            disabled={deleting}
+          />
+        </Modal.Content>
+        <Modal.Actions>
+          <Button
+            negative
+            content={getTranslation("Delete")}
+            disabled={confirmationText !== expectedConfirmation || deleting}
+            loading={deleting}
+            onClick={confirmDelete}
+          />
+          {renderCancelButton(deleting, cancelDelete)}
+        </Modal.Actions>
+      </Modal>
+    )}
+    </>
   );
 };
 

@@ -1,0 +1,47 @@
+.user-storage-table {
+  thead th {
+    position: sticky;
+    // .ui.modal > .content (the scrolling container) has 1.5rem top padding,
+    // which otherwise leaves a gap above the sticky header with rows visible in it.
+    top: -1.5rem;
+    z-index: 2;
+    background-color: #f9fafb;
+  }
+}
+
+.user-storage-actions-button.ui.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  min-width: 2.25rem;
+  padding: 0;
+  margin: 0;
+}
+
+.user-storage-actions-button.ui.button,
+.user-storage-folder-toggle-button.ui.button {
+  background-color: rgba(255, 165, 0, 0.04);
+  border: 1px solid rgba(255, 165, 0, 0.25);
+  border-radius: 8px;
+  color: #d9820b;
+  box-shadow: none;
+
+  &:hover,
+  &:focus {
+    background-color: rgba(255, 165, 0, 0.14);
+    color: #b36b00;
+  }
+
+  & > .icon {
+    opacity: 1;
+  }
+}
+
+.user-storage-folder-toggle-button.ui.button:disabled,
+.user-storage-folder-toggle-button.ui.button.disabled {
+  background-color: rgba(255, 165, 0, 0.04);
+  color: #d9820b;
+  opacity: 0.5;
+}
