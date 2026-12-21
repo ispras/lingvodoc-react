@@ -318,6 +318,15 @@ export const queryUserStorageOwners = gql`
   }
 `;
 
+export const queryUserStoragePublicLinks = gql`
+  query userStoragePublicLinks($login: String) {
+    user_storage_public_links(login: $login) {
+      name
+      link
+    }
+  }
+`;
+
 export const uploadUserStorageFilesMutation = gql`
   mutation uploadUserStorageFiles($files: [Upload], $paths: [String]) {
     upload_user_storage_files(files: $files, paths: $paths) {
@@ -333,6 +342,40 @@ export const deleteUserStorageFilesMutation = gql`
     delete_user_storage_files(names: $names, directories: $directories) {
       triumph
       message
+    }
+  }
+`;
+
+export const renameUserStorageEntryMutation = gql`
+  mutation renameUserStorageEntry($name: String!, $newName: String!, $isDir: Boolean) {
+    rename_user_storage_entry(name: $name, new_name: $newName, is_dir: $isDir) {
+      triumph
+      message
+      new_name
+    }
+  }
+`;
+
+export const moveUserStorageEntriesMutation = gql`
+  mutation moveUserStorageEntries(
+    $names: [String]!,
+    $directories: [String],
+    $targetDir: String!,
+    $reassignPublicLinks: Boolean
+  ) {
+    move_user_storage_entries(
+      names: $names,
+      directories: $directories,
+      target_dir: $targetDir,
+      reassign_public_links: $reassignPublicLinks
+    ) {
+      triumph
+      message
+      moved_names
+      reassigned_links {
+        name
+        link
+      }
     }
   }
 `;

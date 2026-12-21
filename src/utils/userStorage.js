@@ -66,6 +66,34 @@ export const getFileExtension = name => {
   return baseName.slice(index + 1).toLowerCase();
 };
 
+const AUDIO_EXTENSIONS = new Set([
+  "aac",
+  "flac",
+  "m4a",
+  "mp3",
+  "oga",
+  "ogg",
+  "opus",
+  "wav",
+  "weba"
+]);
+
+const VIDEO_EXTENSIONS = new Set(["avi", "m4v", "mkv", "mov", "mp4", "ogv", "webm"]);
+
+export const getMediaKind = name => {
+  const extension = getFileExtension(name);
+
+  if (AUDIO_EXTENSIONS.has(extension)) {
+    return "audio";
+  }
+
+  if (VIDEO_EXTENSIONS.has(extension)) {
+    return "video";
+  }
+
+  return null;
+};
+
 export const formatStorageSize = size => {
   if (size === null || size === undefined) {
     return "";
@@ -124,7 +152,7 @@ export const getUserStorageFileUrl = (name, { ownerLogin, inline = false, downlo
 
 export const downloadUserStorageFile = async (
   name,
-  { signal, fallbackErrorMessage = "Download failed", ownerLogin } = {}
+  { signal, fallbackErrorMessage = "Download failed", ownerLogin, mimeType = "application/octet-stream" } = {}
 ) => {
   const response = await fetch(getUserStorageFileUrl(name, { ownerLogin, download: true }), {
     credentials: "include",
@@ -149,9 +177,7 @@ export const downloadUserStorageFile = async (
   const blob = await response.blob();
   const baseName = getStorageBaseName(name);
 
-  // Always use a neutral binary type for downloads so the browser cannot
-  // render/open the blob inline and can only save it as a file.
-  return new File([blob], baseName, { type: "application/octet-stream" });
+  return new File([blob], baseName, { type: mimeType });
 };
 
 export const buildUserStoragePublicLink = path => {
