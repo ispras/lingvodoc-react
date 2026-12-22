@@ -1285,7 +1285,7 @@ const UserStorageModal = ({ close }) => {
                     content={
                       showAllUploadFiles
                         ? getTranslation("See less...")
-                        : `${getTranslation("See all ")} ${uploadFiles.length}...`
+                        : `${getTranslation("See all")} ${uploadFiles.length}...`
                     }
                     onClick={() => setShowAllUploadFiles(prev => !prev)}
                     style={{ width: "100%", marginBottom: "0.5em" }}

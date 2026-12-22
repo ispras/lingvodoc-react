@@ -983,6 +983,7 @@ export const stringsToTranslate = [
   "Search options",
   "Search string",
   "second person",
+  "See all",
   "See less...",
   "See more...",
   "Select",
