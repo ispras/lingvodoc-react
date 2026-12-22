@@ -40,4 +40,11 @@
     gap: 1em;
     margin-top: 1em;
   }
+
+  .tts-modal-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1em;
+  }
 }

@@ -2,6 +2,7 @@ import React, { useContext, useState, useRef, useEffect } from "react";
 import PropTypes from "prop-types";
 import { Button, Dropdown, Icon, Loader, Message, Modal, Segment, TextArea } from "semantic-ui-react";
 
+import LabelStudioButton from "components/LabelStudioButton";
 import TranslationContext from "Layout/TranslationContext";
 
 import "./styles.scss";
@@ -18,9 +19,9 @@ const TTS_BASE_URL = window.TTS_SERVICE_URL || "/tts";
 // The port is passed as the first path parameter after /tts and is used by
 // nginx to proxy requests to 10.100.194.95:<port>.
 const TTS_LANGUAGES = [
-  { key: "hy", port: 9000, label: "Armenian" },
-  { key: "ka", port: 9001, label: "Georgian" },
-  { key: "sah", port: 9002, label: "Yakut" }
+  { key: "hy", port: 9000, label: "Armenian", labelStudioPort: 8093 },
+  { key: "ka", port: 9001, label: "Georgian", labelStudioPort: 8094 },
+  { key: "sah", port: 9002, label: "Yakut", labelStudioPort: 8095 }
 ];
 
 const HEALTH_POLL_MS = 4000;
@@ -243,9 +244,12 @@ const TtsModal = ({ onClose }) => {
         )}
       </Modal.Content>
       <Modal.Actions>
-        <Button className="lingvo-button-basic-black" onClick={onClose}>
-          {getTranslation("Close")}
-        </Button>
+        <div className="tts-modal-actions">
+          <LabelStudioButton port={selectedLanguage.labelStudioPort} />
+          <Button className="lingvo-button-basic-black" onClick={onClose}>
+            {getTranslation("Close")}
+          </Button>
+        </div>
       </Modal.Actions>
     </Modal>
   );

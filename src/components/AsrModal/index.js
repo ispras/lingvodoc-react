@@ -4,6 +4,7 @@ import { useLazyQuery, useQuery } from "@apollo/client";
 import PropTypes from "prop-types";
 
 import { queryHasUserStorage, queryUserStorage } from "backend";
+import LabelStudioButton from "components/LabelStudioButton";
 import TranslationContext from "Layout/TranslationContext";
 import {
   downloadUserStorageFile,
@@ -27,9 +28,9 @@ const ASR_BASE_URL = window.ASR_SERVICE_URL || "/asr";
 // The port is passed as the first path parameter after /asr and is used by
 // nginx to proxy requests to 10.100.194.95:<port>.
 const ASR_LANGUAGES = [
-  { key: "hy", port: 8000, label: "Armenian" },
-  { key: "ka", port: 8001, label: "Georgian" },
-  { key: "sah", port: 8002, label: "Yakut" }
+  { key: "hy", port: 8000, label: "Armenian", labelStudioPort: 8093 },
+  { key: "ka", port: 8001, label: "Georgian", labelStudioPort: 8094 },
+  { key: "sah", port: 8002, label: "Yakut", labelStudioPort: 8095 }
 ];
 
 const HEALTH_POLL_MS = 4000;
@@ -539,9 +540,12 @@ const AsrModal = ({ onClose }) => {
         )}
       </Modal.Content>
       <Modal.Actions>
-        <Button className="lingvo-button-basic-black" onClick={onClose}>
-          {getTranslation("Close")}
-        </Button>
+        <div className="asr-modal-actions">
+          <LabelStudioButton port={selectedLanguage.labelStudioPort} />
+          <Button className="lingvo-button-basic-black" onClick={onClose}>
+            {getTranslation("Close")}
+          </Button>
+        </div>
       </Modal.Actions>
     </Modal>
   );

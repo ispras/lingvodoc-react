@@ -559,6 +559,7 @@ export const stringsToTranslate = [
   "JSON-exported analysis results",
   "Keep",
   "Keep skipped vowel interval characters",
+  "Label Studio",
   "Language",
   "language",
   "Language corpora",

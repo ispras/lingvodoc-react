@@ -68,4 +68,11 @@
   .asr-sent-notice {
     color: #2e7d32;
   }
+
+  .asr-modal-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1em;
+  }
 }

@@ -72,6 +72,17 @@ if (process.env.PROD) {
       })
     );
   }
+
+  for (const lsPort of [8093, 8094, 8095]) {
+    app.use(
+      `/labelstudio/${lsPort}`,
+      createProxyMiddleware({
+        target: process.env.LABEL_STUDIO_URL || `http://83.149.198.244:${lsPort}`,
+        pathRewrite: { [`^/labelstudio/${lsPort}`]: "" },
+        changeOrigin: true
+      })
+    );
+  }
 }
 
 const devMiddleWare = require("webpack-dev-middleware")(compiler, devServerConf);
