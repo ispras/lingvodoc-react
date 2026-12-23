@@ -5,8 +5,10 @@ import PropTypes from "prop-types";
 
 import { queryUserStorage } from "backend";
 import LabelStudioButton from "components/LabelStudioButton";
+import LanguageDropdown from "components/LanguageDropdown";
 import TranslationContext from "Layout/TranslationContext";
 import {
+  copyTextToClipboard,
   downloadUserStorageFile,
   formatStorageDate,
   formatStorageSize,
@@ -45,6 +47,12 @@ const ACCEPT_ATTR = ACCEPTED_EXTENSIONS.map(e => `.${e}`).join(",");
 const SOURCE_LOCAL = "local";
 const SOURCE_STORAGE = "storage";
 
+const formatElapsed = seconds => {
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return `${minutes}:${rest < 10 ? "0" : ""}${rest}`;
+};
+
 const AsrModal = ({ onClose }) => {
   const getTranslation = useContext(TranslationContext);
 
@@ -74,20 +82,21 @@ const AsrModal = ({ onClose }) => {
   const downloadAbortRef = useRef(null);
   const downloadRequestRef = useRef(0);
 
+  const busy = submitting || recording || downloading;
+
   const selectedLanguage = ASR_LANGUAGES.find(l => l.key === language) || ASR_LANGUAGES[0];
   const asrBaseUrl = `${ASR_BASE_URL}/${selectedLanguage.port}`;
   const storageFolderPrefix = `${STORAGE_DATASETS_ROOT}/${selectedLanguage.storageFolder}/`;
 
   const storageAudioEntries = useMemo(() => {
-    const entries = (storageData?.user_storage || []).filter(
-      entry =>
-        !entry.is_dir &&
-        entry.name.startsWith(storageFolderPrefix) &&
-        getStorageBaseName(entry.name) !== ".empty"
-    );
-
-    return entries
-      .filter(entry => ACCEPTED_EXTENSIONS.includes(getFileExtension(entry.name)))
+    return (storageData?.user_storage || [])
+      .filter(
+        entry =>
+          !entry.is_dir &&
+          entry.name.startsWith(storageFolderPrefix) &&
+          getStorageBaseName(entry.name) !== ".empty" &&
+          ACCEPTED_EXTENSIONS.includes(getFileExtension(entry.name))
+      )
       .sort((first, second) => first.name.localeCompare(second.name));
   }, [storageData, storageFolderPrefix]);
 
@@ -133,6 +142,13 @@ const AsrModal = ({ onClose }) => {
     setSentNotice(null);
   };
 
+  const resetSourceSelection = nextSource => {
+    setSource(nextSource);
+    setFile(null);
+    setStorageSelectedName(null);
+    resetResult();
+  };
+
   const onLanguageChange = (e, { value }) => {
     if (value === language) return;
     setLanguage(value);
@@ -140,15 +156,12 @@ const AsrModal = ({ onClose }) => {
     resetResult();
   };
 
-  const onSourceOptionSelected = (e, { value }) => {
-    if (submitting || recording || downloading) return;
+  const handleSourceOption = value => {
+    if (busy) return;
 
     if (value === SOURCE_LOCAL) {
       if (source !== SOURCE_LOCAL) {
-        setSource(SOURCE_LOCAL);
-        setFile(null);
-        setStorageSelectedName(null);
-        resetResult();
+        resetSourceSelection(SOURCE_LOCAL);
       }
 
       if (fileInputRef.current) {
@@ -158,12 +171,18 @@ const AsrModal = ({ onClose }) => {
     }
 
     if (value === SOURCE_STORAGE && source !== SOURCE_STORAGE) {
-      setSource(SOURCE_STORAGE);
-      setFile(null);
-      setStorageSelectedName(null);
-      resetResult();
+      resetSourceSelection(SOURCE_STORAGE);
       loadStorage({ variables: { login: STORAGE_OWNER_LOGIN } });
     }
+  };
+
+  // Semantic UI Dropdown calls onChange only when the selected value changes,
+  // so clicking the same option twice in a row (e.g. "From computer") would be
+  // ignored. Option-level onClick handles every mouse click; onChange is kept
+  // for keyboard selection.
+  const onSourceOptionSelected = (event, { value }) => {
+    if (event.type === "click") return;
+    handleSourceOption(value);
   };
 
   const selectStorageFile = async entry => {
@@ -190,13 +209,6 @@ const AsrModal = ({ onClose }) => {
       });
 
       if (requestId !== downloadRequestRef.current) return;
-
-      if (!ACCEPTED_EXTENSIONS.includes(getFileExtension(downloadedFile.name))) {
-        setErrorMessage(
-          getTranslation("Please select an audio file in wav, mp3, ogg, flac or webm format") + "."
-        );
-        return;
-      }
 
       setFile(downloadedFile);
     } catch (e) {
@@ -250,10 +262,7 @@ const AsrModal = ({ onClose }) => {
         clearInterval(timerRef.current);
       };
       recorderRef.current = rec;
-      resetResult();
-      setSource(SOURCE_LOCAL);
-      setStorageSelectedName(null);
-      setFile(null);
+      resetSourceSelection(SOURCE_LOCAL);
       rec.start();
       setRecording(true);
       setElapsedSec(0);
@@ -272,9 +281,7 @@ const AsrModal = ({ onClose }) => {
   const submit = async () => {
     if (!file || downloading) return;
     setSubmitting(true);
-    setErrorMessage(null);
-    setResult(null);
-    setSentNotice(null);
+    resetResult();
     try {
       const fd = new FormData();
       fd.append("file", file, file.name || "audio.wav");
@@ -292,22 +299,17 @@ const AsrModal = ({ onClose }) => {
     }
   };
 
-  const sendToLingvodoc = () => {
-    /* The ASR service returns plain/formatted text; wiring into a Lingvodoc entity
-     * requires a perspective target, so for now expose the plain text for copy and
-     * show a notice. Kept as a stub for the future GraphQL upload. */
-    if (result && result.text && navigator.clipboard) {
-      navigator.clipboard.writeText(result.text).then(
-        () => setSentNotice(getTranslation("Transcription copied to clipboard") + "."),
-        () => setSentNotice(getTranslation("Copy failed — please select and copy the text manually") + ".")
-      );
-    }
-  };
+  const copyTranscription = async () => {
+    if (!result?.text) return;
 
-  const formatElapsed = s => {
-    const m = Math.floor(s / 60);
-    const r = s % 60;
-    return `${m}:${r < 10 ? "0" : ""}${r}`;
+    const copied = await copyTextToClipboard(result.text);
+    setSentNotice(
+      getTranslation(
+        copied
+          ? "Transcription copied to clipboard"
+          : "Copy failed — please select and copy the text manually"
+      ) + "."
+    );
   };
 
   const resultPanes = [
@@ -315,7 +317,7 @@ const AsrModal = ({ onClose }) => {
       menuItem: getTranslation("Formatted transcription"),
       render: () => (
         <Tab.Pane>
-          <pre className="asr-result-pre">{result ? result.text : ""}</pre>
+          <pre className="asr-result-pre">{result?.text || ""}</pre>
         </Tab.Pane>
       )
     },
@@ -323,24 +325,24 @@ const AsrModal = ({ onClose }) => {
       menuItem: getTranslation("Text only"),
       render: () => (
         <Tab.Pane>
-          <pre className="asr-result-pre">{result ? result.plain_text : ""}</pre>
+          <pre className="asr-result-pre">{result?.plain_text || ""}</pre>
         </Tab.Pane>
       )
     }
   ];
 
-  const languageOptions = ASR_LANGUAGES.map(({ key, label }) => ({
-    key,
-    value: key,
-    text: getTranslation(label)
-  }));
-
   const sourceOptions = [
-    { key: SOURCE_LOCAL, value: SOURCE_LOCAL, text: getTranslation("From computer") },
+    {
+      key: SOURCE_LOCAL,
+      value: SOURCE_LOCAL,
+      text: getTranslation("From computer"),
+      onClick: () => handleSourceOption(SOURCE_LOCAL)
+    },
     {
       key: SOURCE_STORAGE,
       value: SOURCE_STORAGE,
-      text: getTranslation("Storage")
+      text: getTranslation("Storage"),
+      onClick: () => handleSourceOption(SOURCE_STORAGE)
     }
   ];
 
@@ -358,6 +360,7 @@ const AsrModal = ({ onClose }) => {
   }
 
   const storagePanelLoading = storageLoading || (!storageData && !storageError);
+  const storagePanelReady = !storagePanelLoading && !storageError;
 
   return (
     <Modal open dimmer closeIcon onClose={onClose} className="lingvo-modal2 asr-modal">
@@ -367,13 +370,11 @@ const AsrModal = ({ onClose }) => {
       <Modal.Content>
         <div className="asr-field-row">
           <span className="asr-field-label">{getTranslation("Language")}:</span>
-          <Dropdown
+          <LanguageDropdown
             className="asr-language-select"
-            selection
-            compact
-            options={languageOptions}
+            languages={ASR_LANGUAGES}
             value={language}
-            disabled={submitting || recording || downloading}
+            disabled={busy}
             onChange={onLanguageChange}
           />
         </div>
@@ -402,7 +403,6 @@ const AsrModal = ({ onClose }) => {
             <div className="asr-field-row">
               <input
                 ref={fileInputRef}
-                id="asr-file-input"
                 type="file"
                 accept={ACCEPT_ATTR}
                 style={{ display: "none" }}
@@ -410,12 +410,12 @@ const AsrModal = ({ onClose }) => {
               />
               <Dropdown
                 className="asr-source-dropdown"
-                disabled={submitting || recording || downloading}
+                disabled={busy}
                 icon={{ name: "dropdown", style: { color: "inherit" } }}
                 trigger={
                   <Button
                     className="lingvo-button-violet"
-                    disabled={submitting || recording || downloading}
+                    disabled={busy}
                   >
                     {getTranslation("Select audio")}
                   </Button>
@@ -435,12 +435,12 @@ const AsrModal = ({ onClose }) => {
                       `${getTranslation("General error, please contact administrators")}.`}
                   </Message>
                 )}
-                {!storagePanelLoading && !storageError && storageAudioEntries.length === 0 && (
+                {storagePanelReady && storageAudioEntries.length === 0 && (
                   <Message info compact>
                     {getTranslation("No files")}
                   </Message>
                 )}
-                {!storagePanelLoading && !storageError && storageAudioEntries.length > 0 && (
+                {storagePanelReady && storageAudioEntries.length > 0 && (
                   <Table celled compact selectable size="small" className="asr-storage-table">
                     <Table.Header>
                       <Table.Row>
@@ -500,7 +500,7 @@ const AsrModal = ({ onClose }) => {
             <div className="asr-field-row">
               <Button
                 className="lingvo-button-greenest"
-                disabled={!file || submitting || recording || downloading}
+                disabled={!file || busy}
                 loading={submitting}
                 onClick={submit}
               >
@@ -531,7 +531,7 @@ const AsrModal = ({ onClose }) => {
                   <Button
                     className="lingvo-button-violet"
                     disabled={!result.text}
-                    onClick={sendToLingvodoc}
+                    onClick={copyTranscription}
                   >
                     {getTranslation("Copy transcription")}
                   </Button>

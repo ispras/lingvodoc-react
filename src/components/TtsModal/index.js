@@ -3,6 +3,7 @@ import PropTypes from "prop-types";
 import { Button, Dropdown, Icon, Loader, Message, Modal, Segment, TextArea } from "semantic-ui-react";
 
 import LabelStudioButton from "components/LabelStudioButton";
+import LanguageDropdown from "components/LanguageDropdown";
 import TranslationContext from "Layout/TranslationContext";
 
 import "./styles.scss";
@@ -139,29 +140,35 @@ const TtsModal = ({ onClose }) => {
 
   const voiceOptions = voices.map(v => ({ key: v.id, value: v.id, text: v.name }));
 
-  const languageOptions = TTS_LANGUAGES.map(({ key, label }) => ({
-    key,
-    value: key,
-    text: getTranslation(label)
-  }));
-
   return (
     <Modal open dimmer closeIcon onClose={onClose} className="lingvo-modal2 tts-modal">
       <Modal.Header>
         {`${getTranslation("Speech synthesis")} (${getTranslation(selectedLanguage.label)})`}
       </Modal.Header>
       <Modal.Content>
-        <div className="tts-field-row">
-          <span className="tts-field-label">{getTranslation("Language")}:</span>
-          <Dropdown
-            className="tts-language-select"
-            selection
-            compact
-            options={languageOptions}
-            value={language}
-            disabled={submitting}
-            onChange={onLanguageChange}
-          />
+        <div className="tts-fields-grid">
+          <div className="tts-select-row">
+            <span className="tts-field-label">{getTranslation("Language")}:</span>
+            <LanguageDropdown
+              className="tts-language-select"
+              languages={TTS_LANGUAGES}
+              value={language}
+              disabled={submitting}
+              onChange={onLanguageChange}
+            />
+          </div>
+          {serviceUp && (
+            <div className="tts-select-row">
+              <span className="tts-field-label">{getTranslation("Voice")}</span>
+              <Dropdown
+                selection
+                options={voiceOptions}
+                value={speaker}
+                onChange={(e, { value }) => setSpeaker(value)}
+                disabled={voiceOptions.length === 0}
+              />
+            </div>
+          )}
         </div>
 
         {serviceUp === null && (
@@ -185,17 +192,6 @@ const TtsModal = ({ onClose }) => {
 
         {serviceUp && (
           <div>
-            <div className="tts-field-row">
-              <span className="tts-field-label">{getTranslation("Voice")}</span>
-              <Dropdown
-                selection
-                options={voiceOptions}
-                value={speaker}
-                onChange={(e, { value }) => setSpeaker(value)}
-                disabled={voiceOptions.length === 0}
-              />
-            </div>
-
             <div className="tts-field-row">
               <TextArea
                 className="tts-text-input"
