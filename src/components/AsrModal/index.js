@@ -5,6 +5,7 @@ import PropTypes from "prop-types";
 
 import { queryUserStorage } from "backend";
 import LabelStudioButton from "components/LabelStudioButton";
+import LanguageDropdown from "components/LanguageDropdown";
 import TranslationContext from "Layout/TranslationContext";
 import {
   copyTextToClipboard,
@@ -330,12 +331,6 @@ const AsrModal = ({ onClose }) => {
     }
   ];
 
-  const languageOptions = ASR_LANGUAGES.map(({ key, label }) => ({
-    key,
-    value: key,
-    text: getTranslation(label)
-  }));
-
   const sourceOptions = [
     {
       key: SOURCE_LOCAL,
@@ -375,11 +370,9 @@ const AsrModal = ({ onClose }) => {
       <Modal.Content>
         <div className="asr-field-row">
           <span className="asr-field-label">{getTranslation("Language")}:</span>
-          <Dropdown
+          <LanguageDropdown
             className="asr-language-select"
-            selection
-            compact
-            options={languageOptions}
+            languages={ASR_LANGUAGES}
             value={language}
             disabled={busy}
             onChange={onLanguageChange}

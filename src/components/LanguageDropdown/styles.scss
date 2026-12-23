@@ -1,0 +1,12 @@
+.lingvo-language-trigger {
+  display: inline-grid;
+
+  > span {
+    grid-area: 1 / 1;
+    white-space: nowrap;
+  }
+
+  > .lingvo-language-sizer {
+    visibility: hidden;
+  }
+}

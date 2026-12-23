@@ -3,6 +3,7 @@ import PropTypes from "prop-types";
 import { Button, Dropdown, Icon, Loader, Message, Modal, Segment, TextArea } from "semantic-ui-react";
 
 import LabelStudioButton from "components/LabelStudioButton";
+import LanguageDropdown from "components/LanguageDropdown";
 import TranslationContext from "Layout/TranslationContext";
 
 import "./styles.scss";
@@ -139,12 +140,6 @@ const TtsModal = ({ onClose }) => {
 
   const voiceOptions = voices.map(v => ({ key: v.id, value: v.id, text: v.name }));
 
-  const languageOptions = TTS_LANGUAGES.map(({ key, label }) => ({
-    key,
-    value: key,
-    text: getTranslation(label)
-  }));
-
   return (
     <Modal open dimmer closeIcon onClose={onClose} className="lingvo-modal2 tts-modal">
       <Modal.Header>
@@ -153,11 +148,9 @@ const TtsModal = ({ onClose }) => {
       <Modal.Content>
         <div className="tts-field-row">
           <span className="tts-field-label">{getTranslation("Language")}:</span>
-          <Dropdown
+          <LanguageDropdown
             className="tts-language-select"
-            selection
-            compact
-            options={languageOptions}
+            languages={TTS_LANGUAGES}
             value={language}
             disabled={submitting}
             onChange={onLanguageChange}
