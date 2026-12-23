@@ -1,9 +1,9 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Dropdown, Icon, Loader, Message, Modal, Segment, Tab, Table } from "semantic-ui-react";
-import { useLazyQuery, useQuery } from "@apollo/client";
+import { useLazyQuery } from "@apollo/client";
 import PropTypes from "prop-types";
 
-import { queryHasUserStorage, queryUserStorage } from "backend";
+import { queryUserStorage } from "backend";
 import LabelStudioButton from "components/LabelStudioButton";
 import TranslationContext from "Layout/TranslationContext";
 import {
@@ -28,10 +28,14 @@ const ASR_BASE_URL = window.ASR_SERVICE_URL || "/asr";
 // The port is passed as the first path parameter after /asr and is used by
 // nginx to proxy requests to 10.100.194.95:<port>.
 const ASR_LANGUAGES = [
-  { key: "hy", port: 8000, label: "Armenian", labelStudioPort: 8093 },
-  { key: "ka", port: 8001, label: "Georgian", labelStudioPort: 8094 },
-  { key: "sah", port: 8002, label: "Yakut", labelStudioPort: 8095 }
+  { key: "hy", port: 8000, label: "Armenian", labelStudioPort: 8093, storageFolder: "armenian" },
+  { key: "ka", port: 8001, label: "Georgian", labelStudioPort: 8094, storageFolder: "georgian" },
+  { key: "sah", port: 8002, label: "Yakut", labelStudioPort: 8095, storageFolder: "sakha" }
 ];
+
+// Audio datasets are read from a shared storage (not the current user's own one).
+const STORAGE_OWNER_LOGIN = "a.aleksanyan";
+const STORAGE_DATASETS_ROOT = "asr-datasets";
 
 const HEALTH_POLL_MS = 4000;
 
@@ -62,8 +66,6 @@ const AsrModal = ({ onClose }) => {
     queryUserStorage,
     { fetchPolicy: "network-only" }
   );
-  const { data: hasStorageData } = useQuery(queryHasUserStorage, { fetchPolicy: "network-only" });
-  const hasUserStorage = hasStorageData?.has_user_storage === true;
 
   const fileInputRef = useRef(null);
   const recorderRef = useRef(null); // MediaRecorder
@@ -74,16 +76,20 @@ const AsrModal = ({ onClose }) => {
 
   const selectedLanguage = ASR_LANGUAGES.find(l => l.key === language) || ASR_LANGUAGES[0];
   const asrBaseUrl = `${ASR_BASE_URL}/${selectedLanguage.port}`;
+  const storageFolderPrefix = `${STORAGE_DATASETS_ROOT}/${selectedLanguage.storageFolder}/`;
 
   const storageAudioEntries = useMemo(() => {
     const entries = (storageData?.user_storage || []).filter(
-      entry => !entry.is_dir && getStorageBaseName(entry.name) !== ".empty"
+      entry =>
+        !entry.is_dir &&
+        entry.name.startsWith(storageFolderPrefix) &&
+        getStorageBaseName(entry.name) !== ".empty"
     );
 
     return entries
       .filter(entry => ACCEPTED_EXTENSIONS.includes(getFileExtension(entry.name)))
       .sort((first, second) => first.name.localeCompare(second.name));
-  }, [storageData]);
+  }, [storageData, storageFolderPrefix]);
 
   useEffect(() => {
     let cancelled = false;
@@ -136,9 +142,6 @@ const AsrModal = ({ onClose }) => {
 
   const onSourceOptionSelected = (e, { value }) => {
     if (submitting || recording || downloading) return;
-    if (value === SOURCE_STORAGE && !hasUserStorage) {
-      return;
-    }
 
     if (value === SOURCE_LOCAL) {
       if (source !== SOURCE_LOCAL) {
@@ -159,7 +162,7 @@ const AsrModal = ({ onClose }) => {
       setFile(null);
       setStorageSelectedName(null);
       resetResult();
-      loadStorage();
+      loadStorage({ variables: { login: STORAGE_OWNER_LOGIN } });
     }
   };
 
@@ -182,7 +185,8 @@ const AsrModal = ({ onClose }) => {
     try {
       const downloadedFile = await downloadUserStorageFile(entry.name, {
         signal: controller?.signal,
-        fallbackErrorMessage: getTranslation("Download failed")
+        fallbackErrorMessage: getTranslation("Download failed"),
+        ownerLogin: STORAGE_OWNER_LOGIN
       });
 
       if (requestId !== downloadRequestRef.current) return;
@@ -336,8 +340,7 @@ const AsrModal = ({ onClose }) => {
     {
       key: SOURCE_STORAGE,
       value: SOURCE_STORAGE,
-      text: getTranslation("My storage"),
-      disabled: !hasUserStorage
+      text: getTranslation("Storage")
     }
   ];
 
@@ -434,7 +437,7 @@ const AsrModal = ({ onClose }) => {
                 )}
                 {!storagePanelLoading && !storageError && storageAudioEntries.length === 0 && (
                   <Message info compact>
-                    {getTranslation("No audio files in your storage")}
+                    {getTranslation("No files")}
                   </Message>
                 )}
                 {!storagePanelLoading && !storageError && storageAudioEntries.length > 0 && (
