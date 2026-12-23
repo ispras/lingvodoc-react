@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 32">
+  <mask id="speech-mouth">
+    <rect width="36" height="32" fill="#fff"/>
+    <path d="M15.5 13.2 22.5 15.1 16.8 19.2Z" fill="#000"/>
+    <ellipse cx="14" cy="10.5" rx="1.3" ry="1.1" fill="#000"/>
+  </mask>
+  <g fill="#8a8a8a">
+    <rect x="8.5" y="17.5" width="7" height="9.5" rx="2.2"/>
+    <circle cx="12" cy="13" r="8" mask="url(#speech-mouth)"/>
+  </g>
+  <g fill="none" stroke="#8a8a8a" stroke-width="1.8" stroke-linecap="round">
+    <path d="M22.5 12.5c1.8 1 2.8 2.4 2.8 4.5s-1 3.5-2.8 4.5"/>
+    <path d="M26.5 9.5c2.7 1.7 4.2 4.2 4.2 7.5s-1.5 5.8-4.2 7.5"/>
+  </g>
+</svg>
