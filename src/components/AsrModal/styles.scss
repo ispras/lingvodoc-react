@@ -1,23 +1,63 @@
 .asr-modal {
-  .asr-field-row {
+  .asr-actions-stack {
     display: flex;
-    align-items: center;
-    gap: 1em;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75em;
     margin: 0.75em 0;
   }
 
-  .asr-field-label {
-    min-width: 4em;
-    font-weight: 600;
+  .asr-controls-row {
+    display: flex;
+    align-items: center;
+    gap: 1em;
+    min-width: 0;
+
+    > .asr-source-dropdown {
+      display: flex !important;
+      flex: 0 0 auto;
+      min-width: 0;
+    }
+
+    > .asr-action-button {
+      margin-left: auto;
+    }
+  }
+
+  .asr-source-dropdown > .asr-action-button {
+    width: 100%;
+  }
+
+  .asr-action-button.ui.button {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5em;
+    min-width: 12em;
+    min-height: 40px !important;
+    height: 40px !important;
+    padding: 0 16px !important;
+    font-size: 14px !important;
+    line-height: 1 !important;
+    white-space: nowrap;
+    box-sizing: border-box;
+  }
+
+  .asr-action-button .icon {
+    margin: 0 !important;
   }
 
   .asr-file-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: #666;
     font-style: italic;
   }
 
   .asr-storage-panel {
-    margin: 0.25em 0 0.75em;
     max-height: 18em;
     overflow-y: auto;
   }
@@ -31,10 +71,6 @@
     color: #888;
     font-size: 0.9em;
     word-break: break-all;
-  }
-
-  .asr-or {
-    color: #999;
   }
 
   .asr-result-meta {
@@ -63,12 +99,5 @@
 
   .asr-sent-notice {
     color: #2e7d32;
-  }
-
-  .asr-modal-actions {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1em;
   }
 }

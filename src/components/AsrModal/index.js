@@ -1,11 +1,17 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Button, Dropdown, Icon, Loader, Message, Modal, Segment, Tab, Table } from "semantic-ui-react";
+import { Button, Dropdown, Icon, Loader, Message, Tab, Table } from "semantic-ui-react";
 import { useLazyQuery } from "@apollo/client";
 import PropTypes from "prop-types";
 
 import { queryUserStorage } from "backend";
-import LabelStudioButton from "components/LabelStudioButton";
-import LanguageDropdown from "components/LanguageDropdown";
+import SpeechModal, {
+  getSpeechLanguage,
+  getSpeechLanguageOptions,
+  SelectButton,
+  SPEECH_LANGUAGE_HINT,
+  SPEECH_LANGUAGES,
+  useServiceHealth
+} from "components/SpeechModal";
 import TranslationContext from "Layout/TranslationContext";
 import {
   copyTextToClipboard,
@@ -27,25 +33,16 @@ import "./styles.scss";
 
 const ASR_BASE_URL = window.ASR_SERVICE_URL || "/asr";
 
-// The port is passed as the first path parameter after /asr and is used by
-// nginx to proxy requests to 10.100.194.95:<port>.
-const ASR_LANGUAGES = [
-  { key: "hy", port: 8000, label: "Armenian", labelStudioPort: 8093, storageFolder: "armenian" },
-  { key: "ka", port: 8001, label: "Georgian", labelStudioPort: 8094, storageFolder: "georgian" },
-  { key: "sah", port: 8002, label: "Yakut", labelStudioPort: 8095, storageFolder: "sakha" }
-];
-
 // Audio datasets are read from a shared storage (not the current user's own one).
 const STORAGE_OWNER_LOGIN = "a.aleksanyan";
 const STORAGE_DATASETS_ROOT = "asr-datasets";
-
-const HEALTH_POLL_MS = 4000;
 
 const ACCEPTED_EXTENSIONS = ["wav", "mp3", "ogg", "flac", "webm"];
 const ACCEPT_ATTR = ACCEPTED_EXTENSIONS.map(e => `.${e}`).join(",");
 
 const SOURCE_LOCAL = "local";
 const SOURCE_STORAGE = "storage";
+const SOURCE_RECORD = "record";
 
 const formatElapsed = seconds => {
   const minutes = Math.floor(seconds / 60);
@@ -56,8 +53,7 @@ const formatElapsed = seconds => {
 const AsrModal = ({ onClose }) => {
   const getTranslation = useContext(TranslationContext);
 
-  const [language, setLanguage] = useState(ASR_LANGUAGES[0].key);
-  const [serviceUp, setServiceUp] = useState(null); // null = checking, bool after first response
+  const [language, setLanguage] = useState(SPEECH_LANGUAGES[0].key);
   const [source, setSource] = useState(SOURCE_LOCAL);
   const [file, setFile] = useState(null);
   const [recording, setRecording] = useState(false);
@@ -84,8 +80,9 @@ const AsrModal = ({ onClose }) => {
 
   const busy = submitting || recording || downloading;
 
-  const selectedLanguage = ASR_LANGUAGES.find(l => l.key === language) || ASR_LANGUAGES[0];
-  const asrBaseUrl = `${ASR_BASE_URL}/${selectedLanguage.port}`;
+  const selectedLanguage = getSpeechLanguage(language);
+  const asrBaseUrl = `${ASR_BASE_URL}/${selectedLanguage.asrPort}`;
+  const [serviceUp, setServiceUp] = useServiceHealth(asrBaseUrl);
   const storageFolderPrefix = `${STORAGE_DATASETS_ROOT}/${selectedLanguage.storageFolder}/`;
 
   const storageAudioEntries = useMemo(() => {
@@ -99,28 +96,6 @@ const AsrModal = ({ onClose }) => {
       )
       .sort((first, second) => first.name.localeCompare(second.name));
   }, [storageData, storageFolderPrefix]);
-
-  useEffect(() => {
-    let cancelled = false;
-    const checkHealth = async () => {
-      try {
-        const resp = await fetch(`${asrBaseUrl}/health`, { method: "GET" });
-        if (!cancelled) {
-          setServiceUp(resp.ok);
-        }
-      } catch (e) {
-        if (!cancelled) {
-          setServiceUp(false);
-        }
-      }
-    };
-    checkHealth();
-    const t = setInterval(checkHealth, HEALTH_POLL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(t);
-    };
-  }, [asrBaseUrl]);
 
   useEffect(() => {
     return () => {
@@ -158,6 +133,11 @@ const AsrModal = ({ onClose }) => {
 
   const handleSourceOption = value => {
     if (busy) return;
+
+    if (value === SOURCE_RECORD) {
+      startRecording();
+      return;
+    }
 
     if (value === SOURCE_LOCAL) {
       if (source !== SOURCE_LOCAL) {
@@ -343,6 +323,12 @@ const AsrModal = ({ onClose }) => {
       value: SOURCE_STORAGE,
       text: getTranslation("Storage"),
       onClick: () => handleSourceOption(SOURCE_STORAGE)
+    },
+    {
+      key: SOURCE_RECORD,
+      value: SOURCE_RECORD,
+      text: getTranslation("Record audio"),
+      onClick: () => handleSourceOption(SOURCE_RECORD)
     }
   ];
 
@@ -360,197 +346,174 @@ const AsrModal = ({ onClose }) => {
   }
 
   const storagePanelLoading = storageLoading || (!storageData && !storageError);
+  const storageSelectLoading = source === SOURCE_STORAGE && storagePanelLoading;
   const storagePanelReady = !storagePanelLoading && !storageError;
+  const languageOptions = getSpeechLanguageOptions(getTranslation);
 
   return (
-    <Modal open dimmer closeIcon onClose={onClose} className="lingvo-modal2 asr-modal">
-      <Modal.Header>
-        {`${getTranslation("Speech recognition")} (${getTranslation(selectedLanguage.label)})`}
-      </Modal.Header>
-      <Modal.Content>
-        <div className="asr-field-row">
-          <span className="asr-field-label">{getTranslation("Language")}:</span>
-          <LanguageDropdown
-            className="asr-language-select"
-            languages={ASR_LANGUAGES}
-            value={language}
-            disabled={busy}
-            onChange={onLanguageChange}
-          />
-        </div>
+    <SpeechModal
+      className="asr-modal"
+      title={getTranslation("Speech recognition")}
+      language={getTranslation(selectedLanguage.label)}
+      serviceUp={serviceUp}
+      baseUrl={asrBaseUrl}
+      unavailableTitle={getTranslation("ASR service is unavailable")}
+      notRespondingText={getTranslation("The speech recognition service is not responding at")}
+      reloadHint={getTranslation(
+        "Make sure the speech recognition service for the selected language is running, then reload this dialog"
+      )}
+      labelStudioPort={selectedLanguage.labelStudioPort}
+      onClose={onClose}
+      loading={serviceUp === null || storageSelectLoading}
+      controls={
+        <div className="asr-actions-stack">
+          <div className="asr-controls-row">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={ACCEPT_ATTR}
+              style={{ display: "none" }}
+              onChange={onFilePicked}
+            />
+            <SelectButton
+              className="asr-language-select"
+              options={languageOptions}
+              value={language}
+              disabled={busy}
+              onChange={onLanguageChange}
+              variant="violet"
+              hint={getTranslation(SPEECH_LANGUAGE_HINT)}
+            />
 
-        {serviceUp === null && (
-          <Segment basic>
-            <Loader active inline="centered" />
-          </Segment>
-        )}
-
-        {serviceUp === false && (
-          <Message warning>
-            <Message.Header>{getTranslation("ASR service is unavailable")}</Message.Header>
-            <p>
-              {getTranslation("The speech recognition service is not responding at")}{" "}
-              <code>{asrBaseUrl}</code>.{" "}
-              {getTranslation(
-                "Make sure the speech recognition service for the selected language is running, then reload this dialog"
-              ) + "."}
-            </p>
-          </Message>
-        )}
-
-        {serviceUp && (
-          <div>
-            <div className="asr-field-row">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept={ACCEPT_ATTR}
-                style={{ display: "none" }}
-                onChange={onFilePicked}
-              />
-              <Dropdown
-                className="asr-source-dropdown"
-                disabled={busy}
-                icon={{ name: "dropdown", style: { color: "inherit" } }}
-                trigger={
+            {serviceUp && (
+              <>
+                <Dropdown
+                  className="asr-source-dropdown"
+                  disabled={busy}
+                  icon={null}
+                  trigger={
+                    <Button
+                      className="lingvo-button-violet asr-action-button"
+                      title={getTranslation(
+                        "Select an audio file from your computer or storage, or record it with a microphone"
+                      )}
+                      disabled={busy}
+                      loading={storageSelectLoading}
+                    >
+                      {getTranslation("Select audio")}
+                      <Icon name="dropdown" />
+                    </Button>
+                  }
+                  options={sourceOptions}
+                  onChange={onSourceOptionSelected}
+                />
+                {recording ? (
                   <Button
-                    className="lingvo-button-violet"
-                    disabled={busy}
+                    className="lingvo-button-redder asr-stop-button"
+                    title={getTranslation("Stop recording")}
+                    icon
+                    labelPosition="left"
+                    onClick={stopRecording}
                   >
-                    {getTranslation("Select audio")}
+                    <Icon name="stop" />
+                    {`${getTranslation("Stop")} (${formatElapsed(elapsedSec)})`}
                   </Button>
-                }
-                options={sourceOptions}
-                onChange={onSourceOptionSelected}
-              />
-              <span className="asr-file-name">{fileStatusText}</span>
-            </div>
-
-            {source === SOURCE_STORAGE && (
-              <div className="asr-storage-panel">
-                {storagePanelLoading && <Loader active inline="centered" content={getTranslation("Loading")} />}
-                {!storagePanelLoading && storageError && (
-                  <Message negative compact>
-                    {getGraphQLErrorMessage(storageError) ||
-                      `${getTranslation("General error, please contact administrators")}.`}
-                  </Message>
+                ) : (
+                  <span className="asr-file-name">{fileStatusText}</span>
                 )}
-                {storagePanelReady && storageAudioEntries.length === 0 && (
-                  <Message info compact>
-                    {getTranslation("No files")}
-                  </Message>
-                )}
-                {storagePanelReady && storageAudioEntries.length > 0 && (
-                  <Table celled compact selectable size="small" className="asr-storage-table">
-                    <Table.Header>
-                      <Table.Row>
-                        <Table.HeaderCell>{getTranslation("Name")}</Table.HeaderCell>
-                        <Table.HeaderCell collapsing>{getTranslation("Size")}</Table.HeaderCell>
-                        <Table.HeaderCell collapsing>{getTranslation("Last modified at")}</Table.HeaderCell>
-                      </Table.Row>
-                    </Table.Header>
-                    <Table.Body>
-                      {storageAudioEntries.map(entry => (
-                        <Table.Row
-                          key={entry.name}
-                          active={entry.name === storageSelectedName}
-                          onClick={() => selectStorageFile(entry)}
-                          style={{ cursor: submitting || recording ? "default" : "pointer" }}
-                        >
-                          <Table.Cell title={entry.name}>
-                            <div>{getStorageBaseName(entry.name)}</div>
-                            <div className="asr-storage-path">{entry.name}</div>
-                          </Table.Cell>
-                          <Table.Cell collapsing>{formatStorageSize(entry.size)}</Table.Cell>
-                          <Table.Cell collapsing>{formatStorageDate(entry.last_modified)}</Table.Cell>
-                        </Table.Row>
-                      ))}
-                    </Table.Body>
-                  </Table>
-                )}
-              </div>
-            )}
-
-            <div className="asr-field-row">
-              <span className="asr-or">{getTranslation("or")}</span>
-              {!recording ? (
                 <Button
-                  className="lingvo-button-basic-black"
-                  icon
-                  labelPosition="left"
-                  disabled={submitting || downloading}
-                  onClick={startRecording}
+                  className="lingvo-button-greenest asr-action-button"
+                  title={getTranslation("Recognize speech in the selected audio file")}
+                  disabled={!file || busy}
+                  loading={submitting}
+                  onClick={submit}
                 >
-                  <Icon name="microphone" />
-                  {getTranslation("Record audio")}
+                  {getTranslation("Recognize")}
                 </Button>
-              ) : (
-                <Button
-                  className="lingvo-button-redder"
-                  icon
-                  labelPosition="left"
-                  onClick={stopRecording}
-                >
-                  <Icon name="stop" />
-                  {`${getTranslation("Stop")} (${formatElapsed(elapsedSec)})`}
-                </Button>
-              )}
-            </div>
-
-            <div className="asr-field-row">
-              <Button
-                className="lingvo-button-greenest"
-                disabled={!file || busy}
-                loading={submitting}
-                onClick={submit}
-              >
-                {getTranslation("Recognize")}
-              </Button>
-            </div>
-
-            {errorMessage && (
-              <Message negative compact>
-                {errorMessage}
-              </Message>
-            )}
-
-            {result && (
-              <div>
-                <div className="asr-result-meta">
-                  {result.duration_seconds !== undefined && (
-                    <span>
-                      {getTranslation("Duration")}: {result.duration_seconds.toFixed
-                        ? result.duration_seconds.toFixed(2)
-                        : result.duration_seconds}{" "}
-                      s
-                    </span>
-                  )}
-                </div>
-                <Tab panes={resultPanes} />
-                <div className="asr-actions-row">
-                  <Button
-                    className="lingvo-button-violet"
-                    disabled={!result.text}
-                    onClick={copyTranscription}
-                  >
-                    {getTranslation("Copy transcription")}
-                  </Button>
-                  {sentNotice && <span className="asr-sent-notice">{sentNotice}</span>}
-                </div>
-              </div>
+              </>
             )}
           </div>
-        )}
-      </Modal.Content>
-      <Modal.Actions>
-        <div className="asr-modal-actions">
-          <LabelStudioButton port={selectedLanguage.labelStudioPort} />
-          <Button className="lingvo-button-basic-black" onClick={onClose}>
-            {getTranslation("Close")}
-          </Button>
+
+          {serviceUp && source === SOURCE_STORAGE && (
+            <div className="asr-storage-panel">
+              {storagePanelLoading && <Loader active inline centered content={getTranslation("Loading")} />}
+              {!storagePanelLoading && storageError && (
+                <Message negative compact>
+                  {getGraphQLErrorMessage(storageError) ||
+                    `${getTranslation("General error, please contact administrators")}.`}
+                </Message>
+              )}
+              {storagePanelReady && storageAudioEntries.length === 0 && (
+                <Message info compact>
+                  {getTranslation("No files")}
+                </Message>
+              )}
+              {storagePanelReady && storageAudioEntries.length > 0 && (
+                <Table celled compact selectable size="small" className="asr-storage-table">
+                  <Table.Header>
+                    <Table.Row>
+                      <Table.HeaderCell>{getTranslation("Name")}</Table.HeaderCell>
+                      <Table.HeaderCell collapsing>{getTranslation("Size")}</Table.HeaderCell>
+                      <Table.HeaderCell collapsing>{getTranslation("Last modified at")}</Table.HeaderCell>
+                    </Table.Row>
+                  </Table.Header>
+                  <Table.Body>
+                    {storageAudioEntries.map(entry => (
+                      <Table.Row
+                        key={entry.name}
+                        active={entry.name === storageSelectedName}
+                        onClick={() => selectStorageFile(entry)}
+                        style={{ cursor: submitting || recording ? "default" : "pointer" }}
+                      >
+                        <Table.Cell title={entry.name}>
+                          <div>{getStorageBaseName(entry.name)}</div>
+                          <div className="asr-storage-path">{entry.name}</div>
+                        </Table.Cell>
+                        <Table.Cell collapsing>{formatStorageSize(entry.size)}</Table.Cell>
+                        <Table.Cell collapsing>{formatStorageDate(entry.last_modified)}</Table.Cell>
+                      </Table.Row>
+                    ))}
+                  </Table.Body>
+                </Table>
+              )}
+            </div>
+          )}
         </div>
-      </Modal.Actions>
-    </Modal>
+      }
+    >
+      {errorMessage && (
+        <Message negative compact>
+          {errorMessage}
+        </Message>
+      )}
+
+      {result && (
+        <div>
+          <div className="asr-result-meta">
+            {result.duration_seconds !== undefined && (
+              <span>
+                {getTranslation("Duration")}: {result.duration_seconds.toFixed
+                  ? result.duration_seconds.toFixed(2)
+                  : result.duration_seconds}{" "}
+                s
+              </span>
+            )}
+          </div>
+          <Tab panes={resultPanes} />
+          <div className="asr-actions-row">
+            <Button
+              className="lingvo-button-violet"
+              title={getTranslation("Copy the transcription to the clipboard")}
+              disabled={!result.text}
+              onClick={copyTranscription}
+            >
+              {getTranslation("Copy transcription")}
+            </Button>
+            {sentNotice && <span className="asr-sent-notice">{sentNotice}</span>}
+          </div>
+        </div>
+      )}
+    </SpeechModal>
   );
 };
 

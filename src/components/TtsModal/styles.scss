@@ -1,25 +1,10 @@
 .tts-modal {
-  .tts-fields-grid {
-    display: grid;
-    grid-template-columns: max-content max-content;
-    column-gap: 1em;
-    row-gap: 0.75em;
+  .tts-controls {
+    display: flex;
     align-items: center;
+    gap: 1em;
+    max-width: 100%;
     margin: 0.75em 0;
-  }
-
-  .tts-select-row {
-    display: contents;
-
-    > .tts-field-label {
-      grid-column: 1;
-    }
-
-    > .ui.dropdown {
-      grid-column: 2;
-      justify-self: stretch;
-      min-width: 0;
-    }
   }
 
   .tts-field-row {
@@ -27,12 +12,6 @@
     align-items: center;
     gap: 1em;
     margin: 0.75em 0;
-  }
-
-  .tts-field-label {
-    min-width: 4em;
-    font-weight: 600;
-    white-space: nowrap;
   }
 
   .tts-text-input {
@@ -59,12 +38,5 @@
     align-items: center;
     gap: 1em;
     margin-top: 1em;
-  }
-
-  .tts-modal-actions {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1em;
   }
 }
