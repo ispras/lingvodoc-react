@@ -52,6 +52,9 @@ const storageDateFormatter = new Intl.DateTimeFormat("en-US", {
 
 export const getStorageBaseName = name => name.split("/").pop() || name;
 
+export const getUserStorageEntries = data =>
+  (data?.user_storage || []).filter(entry => getStorageBaseName(entry.name) !== ".empty");
+
 export const getGraphQLErrorMessage = error =>
   error?.graphQLErrors?.[0]?.message || error?.message || undefined;
 

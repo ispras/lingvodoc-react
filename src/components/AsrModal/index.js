@@ -5,12 +5,8 @@ import PropTypes from "prop-types";
 
 import { queryUserStorage } from "backend";
 import SpeechModal, {
-  getSpeechLanguage,
-  getSpeechLanguageOptions,
-  SelectButton,
-  SPEECH_LANGUAGE_HINT,
-  SPEECH_LANGUAGES,
-  useServiceHealth
+  SpeechLanguageSelect,
+  useSpeechService
 } from "components/SpeechModal";
 import TranslationContext from "Layout/TranslationContext";
 import {
@@ -20,7 +16,8 @@ import {
   formatStorageSize,
   getFileExtension,
   getGraphQLErrorMessage,
-  getStorageBaseName
+  getStorageBaseName,
+  getUserStorageEntries
 } from "utils/userStorage";
 
 import "./styles.scss";
@@ -53,7 +50,6 @@ const formatElapsed = seconds => {
 const AsrModal = ({ onClose }) => {
   const getTranslation = useContext(TranslationContext);
 
-  const [language, setLanguage] = useState(SPEECH_LANGUAGES[0].key);
   const [source, setSource] = useState(SOURCE_LOCAL);
   const [file, setFile] = useState(null);
   const [recording, setRecording] = useState(false);
@@ -80,18 +76,21 @@ const AsrModal = ({ onClose }) => {
 
   const busy = submitting || recording || downloading;
 
-  const selectedLanguage = getSpeechLanguage(language);
-  const asrBaseUrl = `${ASR_BASE_URL}/${selectedLanguage.asrPort}`;
-  const [serviceUp, setServiceUp] = useServiceHealth(asrBaseUrl);
+  const {
+    language,
+    selectedLanguage,
+    baseUrl: asrBaseUrl,
+    serviceUp,
+    selectLanguage
+  } = useSpeechService(ASR_BASE_URL, "asrPort");
   const storageFolderPrefix = `${STORAGE_DATASETS_ROOT}/${selectedLanguage.storageFolder}/`;
 
   const storageAudioEntries = useMemo(() => {
-    return (storageData?.user_storage || [])
+    return getUserStorageEntries(storageData)
       .filter(
         entry =>
           !entry.is_dir &&
           entry.name.startsWith(storageFolderPrefix) &&
-          getStorageBaseName(entry.name) !== ".empty" &&
           ACCEPTED_EXTENSIONS.includes(getFileExtension(entry.name))
       )
       .sort((first, second) => first.name.localeCompare(second.name));
@@ -124,10 +123,11 @@ const AsrModal = ({ onClose }) => {
     resetResult();
   };
 
-  const onLanguageChange = (e, { value }) => {
-    if (value === language) return;
-    setLanguage(value);
-    setServiceUp(null);
+  const onLanguageChange = (event, { value }) => {
+    if (!selectLanguage(value)) {
+      return;
+    }
+
     resetResult();
   };
 
@@ -348,7 +348,6 @@ const AsrModal = ({ onClose }) => {
   const storagePanelLoading = storageLoading || (!storageData && !storageError);
   const storageSelectLoading = source === SOURCE_STORAGE && storagePanelLoading;
   const storagePanelReady = !storagePanelLoading && !storageError;
-  const languageOptions = getSpeechLanguageOptions(getTranslation);
 
   return (
     <SpeechModal
@@ -375,14 +374,11 @@ const AsrModal = ({ onClose }) => {
               style={{ display: "none" }}
               onChange={onFilePicked}
             />
-            <SelectButton
+            <SpeechLanguageSelect
               className="asr-language-select"
-              options={languageOptions}
-              value={language}
+              language={language}
               disabled={busy}
               onChange={onLanguageChange}
-              variant="violet"
-              hint={getTranslation(SPEECH_LANGUAGE_HINT)}
             />
 
             {serviceUp && (
@@ -393,7 +389,7 @@ const AsrModal = ({ onClose }) => {
                   icon={null}
                   trigger={
                     <Button
-                      className="lingvo-button-violet asr-action-button"
+                      className="lingvo-button-violet speech-modal-action-button asr-action-button"
                       title={getTranslation(
                         "Select an audio file from your computer or storage, or record it with a microphone"
                       )}
@@ -422,7 +418,7 @@ const AsrModal = ({ onClose }) => {
                   <span className="asr-file-name">{fileStatusText}</span>
                 )}
                 <Button
-                  className="lingvo-button-greenest asr-action-button"
+                  className="lingvo-button-greenest speech-modal-action-button asr-action-button"
                   title={getTranslation("Recognize speech in the selected audio file")}
                   disabled={!file || busy}
                   loading={submitting}
@@ -500,7 +496,7 @@ const AsrModal = ({ onClose }) => {
             )}
           </div>
           <Tab panes={resultPanes} />
-          <div className="asr-actions-row">
+          <div className="speech-modal-result-actions">
             <Button
               className="lingvo-button-violet"
               title={getTranslation("Copy the transcription to the clipboard")}

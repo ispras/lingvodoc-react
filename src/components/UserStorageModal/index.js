@@ -25,6 +25,7 @@ import {
   getMediaKind,
   getStorageBaseName as getBaseName,
   getUserStorageDownloadLink,
+  getUserStorageEntries,
   getUserStorageFileUrl,
   splitUploadBatches
 } from "utils/userStorage";
@@ -34,6 +35,7 @@ import windowIcon from "../../images/book_stack_icon.svg";
 import "./styles.scss";
 
 const CONTENT_COLUMN_CELL_STYLE = { paddingLeft: "1.25em", paddingRight: "1.25em" };
+const INLINE_MESSAGE_STYLE = { margin: 0, pointerEvents: "auto" };
 
 const MAX_VISIBLE_UPLOAD_FILES = 5;
 
@@ -262,10 +264,7 @@ const UserStorageModal = ({ close }) => {
     setReassignedPublicLinks([]);
   }, [closeEntryMenu, closeMediaPreview, resetMoveDialog, resetRenameDialog]);
 
-  const files = useMemo(
-    () => (data?.user_storage || []).filter(file => getBaseName(file.name) !== ".empty"),
-    [data]
-  );
+  const files = useMemo(() => getUserStorageEntries(data), [data]);
 
   const folderNames = useMemo(
     () => files.filter(entry => entry.is_dir).map(entry => entry.name),
@@ -1169,6 +1168,20 @@ const UserStorageModal = ({ close }) => {
       ? `${getTranslation("Files")}: ${fileCount}, ${getTranslation("Folders")}: ${folderCount}`
       : null;
 
+  const renderFilesFoldersSummary = (extraStyle = {}) =>
+    filesFoldersSummary && (
+      <div
+        style={{
+          textAlign: "right",
+          fontStyle: "italic",
+          marginRight: "0.75em",
+          ...extraStyle
+        }}
+      >
+        {filesFoldersSummary}
+      </div>
+    );
+
   const mediaPreviewUrl = mediaPreview
     ? getUserStorageFileUrl(mediaPreview.name, {
         ownerLogin: targetOwnerLogin,
@@ -1186,11 +1199,11 @@ const UserStorageModal = ({ close }) => {
       <Modal.Header>
         <span style={{ display: "inline-flex", alignItems: "center", gap: "0.5em" }}>
           <img
+            className="user-storage-window-icon"
             src={windowIcon}
             alt=""
             aria-hidden="true"
             draggable={false}
-            style={{ height: "1.4em", width: "auto", display: "block", userSelect: "none" }}
           />
           <span>
             {targetOwnerLogin
@@ -1202,18 +1215,7 @@ const UserStorageModal = ({ close }) => {
       <Modal.Content scrolling style={{ minHeight: "520px" }}>
         {targetOwnerLogin ? (
           <>
-            {filesFoldersSummary && (
-              <div
-                style={{
-                  textAlign: "right",
-                  fontStyle: "italic",
-                  marginBottom: "0.75em",
-                  marginRight: "0.75em"
-                }}
-              >
-                {filesFoldersSummary}
-              </div>
-            )}
+            {renderFilesFoldersSummary({ marginBottom: "0.75em" })}
             <div
               style={{
                 marginBottom: "1em",
@@ -1389,19 +1391,10 @@ const UserStorageModal = ({ close }) => {
                   maxWidth: "100%"
                 }}
               >
-                {filesFoldersSummary && (
-                  <div
-                    style={{
-                      textAlign: "right",
-                      fontStyle: "italic",
-                      marginBottom: isAdmin ? "0.75em" : 0,
-                      marginRight: "0.75em",
-                      whiteSpace: "nowrap"
-                    }}
-                  >
-                    {filesFoldersSummary}
-                  </div>
-                )}
+                {renderFilesFoldersSummary({
+                  marginBottom: isAdmin ? "0.75em" : 0,
+                  whiteSpace: "nowrap"
+                })}
                 {isAdmin && (
                   <div
                     ref={ownerSelectorRef}
@@ -1658,7 +1651,7 @@ const UserStorageModal = ({ close }) => {
             <Message
               negative
               onDismiss={() => setErrorMessage(null)}
-              style={{ margin: 0, pointerEvents: "auto" }}
+              style={INLINE_MESSAGE_STYLE}
             >
               {errorMessage}
             </Message>
@@ -1668,7 +1661,7 @@ const UserStorageModal = ({ close }) => {
             <Message
               positive
               onDismiss={() => setPublicLink(null)}
-              style={{ margin: 0, pointerEvents: "auto" }}
+              style={INLINE_MESSAGE_STYLE}
             >
               <Message.Header>{`${getTranslation("Public link")}: ${publicLink.name}`}</Message.Header>
               <div style={{ marginTop: "0.5em", wordBreak: "break-all" }}>
@@ -1708,7 +1701,7 @@ const UserStorageModal = ({ close }) => {
             <Message
               positive
               onDismiss={() => setReassignedPublicLinks([])}
-              style={{ margin: 0, pointerEvents: "auto" }}
+              style={INLINE_MESSAGE_STYLE}
             >
               <Message.Header>{getTranslation("Public links reassigned")}</Message.Header>
               <div style={{ marginTop: "0.5em" }}>{renderPublicLinkRows(reassignedPublicLinks)}</div>
@@ -1763,7 +1756,12 @@ const UserStorageModal = ({ close }) => {
       </Modal>
     )}
     {renameTarget && (
-      <Modal open {...SMALL_MODAL_PROPS} onClose={closeRenameDialog}>
+      <Modal
+        open
+        {...SMALL_MODAL_PROPS}
+        className="lingvo-modal2 user-storage-dialog"
+        onClose={closeRenameDialog}
+      >
         <Modal.Header>{getTranslation("Rename")}</Modal.Header>
         <Modal.Content>
           <div style={{ marginBottom: "0.75em", color: "#767676", wordBreak: "break-all" }}>
@@ -1807,7 +1805,12 @@ const UserStorageModal = ({ close }) => {
       </Modal>
     )}
     {moveTargets && (
-      <Modal open {...SMALL_MODAL_PROPS} onClose={closeMoveDialog}>
+      <Modal
+        open
+        {...SMALL_MODAL_PROPS}
+        className="lingvo-modal2 user-storage-dialog"
+        onClose={closeMoveDialog}
+      >
         <Modal.Header>{getTranslation("Move selected")}</Modal.Header>
         <Modal.Content>
           {moveEntries.length > 0 ? (

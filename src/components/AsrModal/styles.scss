@@ -29,18 +29,8 @@
   }
 
   .asr-action-button.ui.button {
-    display: inline-flex !important;
-    align-items: center;
-    justify-content: center;
     gap: 0.5em;
     min-width: 12em;
-    min-height: 40px !important;
-    height: 40px !important;
-    padding: 0 16px !important;
-    font-size: 14px !important;
-    line-height: 1 !important;
-    white-space: nowrap;
-    box-sizing: border-box;
   }
 
   .asr-action-button .icon {
@@ -88,13 +78,6 @@
     max-height: 40vh;
     overflow-y: auto;
     margin: 0;
-  }
-
-  .asr-actions-row {
-    display: flex;
-    align-items: center;
-    gap: 1em;
-    margin-top: 1em;
   }
 
   .asr-sent-notice {

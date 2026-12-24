@@ -1,3 +1,22 @@
+.user-storage-window-icon {
+  height: 1.4em;
+  width: auto;
+  display: block;
+  user-select: none;
+  filter: grayscale(1);
+}
+
+.user-storage-dialog.ui.modal > .actions .ui.button {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  height: 40px !important;
+  min-height: 40px !important;
+  padding: 0 16px !important;
+  line-height: 1 !important;
+  box-sizing: border-box;
+}
+
 .user-storage-table {
   thead th {
     position: sticky;

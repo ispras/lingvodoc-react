@@ -3,12 +3,9 @@ import { Button, Icon, Message, TextArea } from "semantic-ui-react";
 import PropTypes from "prop-types";
 
 import SpeechModal, {
-  getSpeechLanguage,
-  getSpeechLanguageOptions,
   SelectButton,
-  SPEECH_LANGUAGE_HINT,
-  SPEECH_LANGUAGES,
-  useServiceHealth
+  SpeechLanguageSelect,
+  useSpeechService
 } from "components/SpeechModal";
 import TranslationContext from "Layout/TranslationContext";
 
@@ -28,7 +25,6 @@ const MAX_TEXT_LENGTH = 10000;
 const TtsModal = ({ onClose }) => {
   const getTranslation = useContext(TranslationContext);
 
-  const [language, setLanguage] = useState(SPEECH_LANGUAGES[0].key);
   const [voices, setVoices] = useState([]);
   const [speaker, setSpeaker] = useState(null);
   const [text, setText] = useState("");
@@ -39,11 +35,14 @@ const TtsModal = ({ onClose }) => {
 
   const audioUrlRef = useRef(null);
 
-  const selectedLanguage = getSpeechLanguage(language);
-  const ttsBaseUrl = `${TTS_BASE_URL}/${selectedLanguage.ttsPort}`;
-
-  const [serviceUp, setServiceUp] = useServiceHealth(ttsBaseUrl, async isCancelled => {
-    const voicesResponse = await fetch(`${ttsBaseUrl}/voices`, { method: "GET" });
+  const {
+    language,
+    selectedLanguage,
+    baseUrl: ttsBaseUrl,
+    serviceUp,
+    selectLanguage
+  } = useSpeechService(TTS_BASE_URL, "ttsPort", async (baseUrl, isCancelled) => {
+    const voicesResponse = await fetch(`${baseUrl}/voices`, { method: "GET" });
     if (isCancelled() || !voicesResponse.ok) return;
 
     const voicesData = await voicesResponse.json().catch(() => ({}));
@@ -72,10 +71,11 @@ const TtsModal = ({ onClose }) => {
     setAudioUrl(url);
   };
 
-  const onLanguageChange = (e, { value }) => {
-    if (value === language) return;
-    setLanguage(value);
-    setServiceUp(null);
+  const onLanguageChange = (event, { value }) => {
+    if (!selectLanguage(value)) {
+      return;
+    }
+
     setVoices([]);
     setSpeaker(null);
     setErrorMessage(null);
@@ -115,7 +115,6 @@ const TtsModal = ({ onClose }) => {
   };
 
   const voiceOptions = voices.map(v => ({ key: v.id, value: v.id, text: v.name }));
-  const languageOptions = getSpeechLanguageOptions(getTranslation);
 
   return (
     <SpeechModal
@@ -131,16 +130,14 @@ const TtsModal = ({ onClose }) => {
       )}
       labelStudioPort={selectedLanguage.labelStudioPort}
       onClose={onClose}
+      loading={serviceUp === null}
       controls={
         <div className="tts-controls">
-          <SelectButton
+          <SpeechLanguageSelect
             className="tts-language-select"
-            options={languageOptions}
-            value={language}
+            language={language}
             disabled={submitting}
             onChange={onLanguageChange}
-            variant="violet"
-            hint={getTranslation(SPEECH_LANGUAGE_HINT)}
           />
           {serviceUp && (
             <>
@@ -154,7 +151,7 @@ const TtsModal = ({ onClose }) => {
                 hint={getTranslation("Select the voice for speech synthesis")}
               />
               <Button
-                className="lingvo-button-greenest tts-synthesize-button"
+                className="lingvo-button-greenest speech-modal-action-button tts-synthesize-button"
                 title={getTranslation("Generate audio from the text")}
                 disabled={!text.trim() || submitting || speaker === null}
                 loading={submitting}
@@ -192,7 +189,7 @@ const TtsModal = ({ onClose }) => {
         {audioUrl && (
           <div className="tts-result">
             <audio controls src={audioUrl} className="tts-audio" />
-            <div className="tts-actions-row">
+            <div className="speech-modal-result-actions">
               <a href={audioUrl} download="speech.flac">
                 <Button
                   className="lingvo-button-violet"

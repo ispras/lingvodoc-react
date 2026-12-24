@@ -25,6 +25,26 @@ $label-studio-rainbow: linear-gradient(
   }
 }
 
+.speech-modal-result-actions {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  margin-top: 1em;
+}
+
+.speech-modal-action-button.ui.button {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px !important;
+  height: 40px !important;
+  padding: 0 16px !important;
+  font-size: 14px !important;
+  line-height: 1 !important;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
 .speech-modal-actions {
   display: flex;
   align-items: center;

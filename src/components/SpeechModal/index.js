@@ -70,7 +70,7 @@ export const useServiceHealth = (baseUrl, onHealthy) => {
         setServiceUp(response.ok);
 
         if (response.ok && onHealthyRef.current) {
-          await onHealthyRef.current(() => cancelled);
+          await onHealthyRef.current(baseUrl, () => cancelled);
         }
       } catch (e) {
         if (!cancelled) {
@@ -89,6 +89,25 @@ export const useServiceHealth = (baseUrl, onHealthy) => {
   }, [baseUrl]);
 
   return [serviceUp, setServiceUp];
+};
+
+export const useSpeechService = (baseUrlPrefix, portField, onHealthy) => {
+  const [language, setLanguage] = useState(SPEECH_LANGUAGES[0].key);
+  const selectedLanguage = getSpeechLanguage(language);
+  const baseUrl = `${baseUrlPrefix}/${selectedLanguage[portField]}`;
+  const [serviceUp, setServiceUp] = useServiceHealth(baseUrl, onHealthy);
+
+  const selectLanguage = value => {
+    if (value === language) {
+      return false;
+    }
+
+    setLanguage(value);
+    setServiceUp(null);
+    return true;
+  };
+
+  return { language, selectedLanguage, baseUrl, serviceUp, selectLanguage };
 };
 
 // Public Label Studio projects pages, opened in a new browser tab.
@@ -219,6 +238,34 @@ SelectButton.defaultProps = {
   disabled: false,
   variant: undefined,
   hint: undefined
+};
+
+export const SpeechLanguageSelect = ({ className, language, disabled, onChange }) => {
+  const getTranslation = useContext(TranslationContext);
+
+  return (
+    <SelectButton
+      className={className}
+      options={getSpeechLanguageOptions(getTranslation)}
+      value={language}
+      disabled={disabled}
+      onChange={onChange}
+      variant="violet"
+      hint={getTranslation(SPEECH_LANGUAGE_HINT)}
+    />
+  );
+};
+
+SpeechLanguageSelect.propTypes = {
+  className: PropTypes.string,
+  language: PropTypes.string.isRequired,
+  disabled: PropTypes.bool,
+  onChange: PropTypes.func.isRequired
+};
+
+SpeechLanguageSelect.defaultProps = {
+  className: undefined,
+  disabled: false
 };
 
 const SpeechModal = ({
