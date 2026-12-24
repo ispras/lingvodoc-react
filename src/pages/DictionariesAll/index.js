@@ -170,15 +170,19 @@ function constructTree(
     });
 
     // Getting diffs and intersection of lang/dict/pers lists between local and proxy sides
+    const setDifference = (setA, setB) => new Set([...setA].filter(value => !setB.has(value)));
+    const setUnion = (setA, setB) => new Set([...setA, ...setB]);
+    const setIntersection = (setA, setB) => new Set([...setA].filter(value => setB.has(value)));
+
     [languageMap, dictionaryMap, perspectiveMap].forEach(amap => {
 
       const local_set = new Set(Object.keys(amap.local));
       const proxy_set = new Set(Object.keys(amap.proxy));
 
-      amap.local_diff = local_set.difference(proxy_set);
-      amap.proxy_diff = proxy_set.difference(local_set);
-      amap.union = local_set.union(proxy_set);
-      amap.intersection = local_set.intersection(proxy_set);
+      amap.local_diff = setDifference(local_set, proxy_set);
+      amap.proxy_diff = setDifference(proxy_set, local_set);
+      amap.union = setUnion(local_set, proxy_set);
+      amap.intersection = setIntersection(local_set, proxy_set);
     });
 
     // Marking object in input map as 'single' if corresponding '_diff' list includes its id
